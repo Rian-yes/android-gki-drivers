@@ -34,7 +34,7 @@ Because Samsung ships `5.15.153-android13-3-28444519` without a git commit hash 
 | :--- | :--- | :--- | :--- | :--- |
 | **RTL8723DU USB Wi-Fi** | [`drivers/rtl8723du-wifi/`](drivers/rtl8723du-wifi/) | `rtl8723du.ko`, `cfg80211.ko`, `mac80211.ko` (STA + Monitor/Injection) | [`.github/workflows/build-rtl8723du-wifi.yml`](.github/workflows/build-rtl8723du-wifi.yml) | [Wi-Fi README](drivers/rtl8723du-wifi/README.md) |
 | **RTL8723DU BLE / Bluetooth** | [`drivers/rtl8723du-bt/`](drivers/rtl8723du-bt/) | `btusb.ko`, `btrtl.ko`, `bt_core`, `btup` | [`.github/workflows/build-rtl8723du-bt.yml`](.github/workflows/build-rtl8723du-bt.yml) | [BT README](drivers/rtl8723du-bt/README.md) |
-| **Hardened USB HID Gadget + FIDO2 Key** | [`drivers/usb-f-hid-fido2/`](drivers/usb-f-hid-fido2/) | `usb_f_hid_fix.ko` + `fido_touch_key.py` + `run_fido.sh` | [`.github/workflows/build-f-hid.yml`](.github/workflows/build-f-hid.yml) | [FIDO2 & `f_hid` Hardening Guide](docs/f_hid_hardening_and_fido2_guide.md) |
+| **Hardened USB HID Gadget + FIDO2 Key** | [`drivers/usb-f-hid-fido2/`](drivers/usb-f-hid-fido2/) | `usb_f_hid_fix.ko`, `fido_key` (static Go daemon), KernelSU WebUI, `verify-fido-support.sh` | [`.github/workflows/build-f-hid.yml`](.github/workflows/build-f-hid.yml) | [FIDO2 Guide](docs/f_hid_hardening_and_fido2_guide.md) & [Module README](drivers/usb-f-hid-fido2/README.md) |
 | **Generic GKI Auto-Builder** | [`drivers/rtl8723du-wifi/scripts/`](drivers/rtl8723du-wifi/scripts/) | `detect.sh` | [`.github/workflows/build-auto.yml`](.github/workflows/build-auto.yml) | [Automation Guide](drivers/rtl8723du-wifi/AUTOMATION.md) |
 
 ---
@@ -77,6 +77,14 @@ Building GKI modules locally requires downloading the full kernel source, Androi
 
 > **Workflow Naming Convention:** Parametrized workflows (`workflow_dispatch` with `kbranch`, `kcommit`, `clang_ver`, `btf`, `lto` inputs such as `build-rtl8723du-bt.yml`, `build-rtl8723du-wifi.yml`, `build-f-hid.yml`, and `build-auto.yml`) must **not** include specific device model names in their workflow filenames or `name:` titles; only non-parametrized, hard-coded workflows (such as `build.yml` for `UMS9230`) should include a device/SoC name.
 
+### How to Develop a Parametrized Module (For Any GKI Device)
+To make a driver + Magisk/KernelSU module work across different GKI devices instead of hardcoding one phone, follow the 5-part pattern used by [`build-auto.yml`](.github/workflows/build-auto.yml), [`build-rtl8723du-bt.yml`](.github/workflows/build-rtl8723du-bt.yml), and [`build-f-hid.yml`](.github/workflows/build-f-hid.yml):
+1. **Device Probe / Verifier Script (`scripts/detect.sh` or `scripts/verify-fido-support.sh`):** Provide a read-only root script that inspects `uname -r`, `/proc/config.gz` (`BTF`, `LTO`, `MODVERSIONS`, `MODULE_SIG_FORCE`), required `__ksymtab_*` symbols in `/proc/kallsyms`, and hardware nodes (e.g. `/sys/class/udc`, `/config/usb_gadget`), emitting a `KEY=VALUE` profile (`device-profile.txt` / `fido-device-profile.txt`).
+2. **Parametrized `workflow_dispatch` Inputs:** Accept `kbranch`, `kcommit`, `clang_ver`, `btf`, and `lto` so any user can paste values from their device profile.
+3. **Dynamic `Module.symvers` Resolution:** Use a pre-staged `Module.symvers` for the reference commit (fast path), and build `vmlinux` + `Module.symvers` for any other `kcommit` so `module_layout` CRCs match the target kernel.
+4. **Hardware-Agnostic Userspace & Packaging:** Auto-detect device paths at runtime (e.g. `/sys/class/udc` in [`fido-daemon/gadget.go`](drivers/usb-f-hid-fido2/fido-daemon/gadget.go)), compile zero-dependency `CGO_ENABLED=0` `linux/arm64` binaries, and package `customize.sh` / `service.sh` / `action.sh` / `webroot/index.html` into a flashable `.zip`.
+5. **Pre-Flight CI Checks:** Run `sh -n` on all shell scripts and unit tests (`CGO_ENABLED=0 go test ./...`) in the workflow before packaging.
+
 ### Step 4: Deploy & Load Safely on Rooted Android
 For manual/persistent testing outside Magisk:
 ```sh
@@ -110,10 +118,12 @@ I want to build and load an out-of-tree <DRIVER_NAME> kernel module (.ko) for my
 - Repo: <your-fork-url> (GitHub Actions workflow in .github/workflows/)
 
 Please:
-1. Inspect `uname -r`, `/proc/version`, `/proc/config.gz`, and `modinfo` on a stock `.ko` on the phone to determine exact KMI, LTO mode, and vermagic.
-2. Check `/proc/kallsyms` for required `__ksymtab_*` symbols before editing/compiling.
-3. Update the workflow/source, push, run the GitHub Actions build, download the `.ko`, and test `insmod` in `/data/vendor/fw/` (with `chown root:root`, `chmod 644`, `restorecon`).
-4. Verify with `lsmod` and `dmesg`, and test clean `rmmod` + reload before finishing.
+1. Run the repository's device probe script as root first to generate a device profile and verify compatibility before making changes:
+   - Wi-Fi / general GKI: `su -c "sh drivers/rtl8723du-wifi/scripts/detect.sh"` (or `drivers/rtl8723du-bt/scripts/detect.sh`) -> produces `device-profile.txt`
+   - FIDO2 / USB HID gadget: `su -c "sh drivers/usb-f-hid-fido2/scripts/verify-fido-support.sh"` -> produces `fido-device-profile.txt`
+2. Use the generated profile (`ACK_BRANCH`, `COMMIT_SHORT`, `BTF`, `LTO`) and verify any additional `__ksymtab_*` symbols in `/proc/kallsyms` before editing/compiling.
+3. Update the parametrized workflow/source, push, run the GitHub Actions build with the profile inputs, download the `.ko` / module zip artifact, and test `insmod` in `/data/vendor/fw/` (with `chown root:root`, `chmod 644`, `restorecon`) or flash via Magisk/KernelSU.
+4. Verify with `lsmod`, `dmesg`, and device nodes, and test clean `rmmod` + reload before finishing.
 ```
 
 See [`docs/AGENT-MODULE-BUILDING-GUIDE.md`](docs/AGENT-MODULE-BUILDING-GUIDE.md) for full details on crash-dump triage (`kmsg` / `ramoops`), KMI debugging, and Android USB HAL / ConfigFS pitfalls.
