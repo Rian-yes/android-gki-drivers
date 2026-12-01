@@ -1,14 +1,16 @@
-name: Build Patched USB HID Gadget Driver (FIDO2 Fix)
+name: Build Patched USB HID Gadget & FIDO2 Module (parametrized)
 
+# Fill these from drivers/usb-f-hid-fido2/scripts/verify-fido-support.sh (fido-device-profile.txt).
+# Defaults target Samsung Galaxy A35 5G (SM-A356E / android13-5.15).
 on:
   workflow_dispatch:
     inputs:
       kbranch:
-        description: "ACK branch matching your kernel: android13-5.15 | android14-6.1 | android12-5.10 | android15-6.6"
+        description: "ACK branch matching your kernel: android12-5.10 | android13-5.15 | android14-6.1 | android15-6.6"
         required: true
         default: "android13-5.15"
       kcommit:
-        description: "Exact ACK commit (COMMIT_SHORT / full hash). Default is Samsung Galaxy A35 5G."
+        description: "Exact ACK commit (COMMIT_SHORT / full hash). Overrides kbranch tip if set."
         required: true
         default: "e787d6ac4af04c06a0120ad773820d43f9b851a9"
       clang_ver:
@@ -16,11 +18,11 @@ on:
         required: true
         default: "clang-r450784d"
       btf:
-        description: "Keep CONFIG_DEBUG_INFO_BTF? (y/n)"
+        description: "Keep CONFIG_DEBUG_INFO_BTF? (y = device has BTF=y)"
         required: true
         default: "y"
       lto:
-        description: "LTO mode to match device: thin | full | none"
+        description: "LTO mode to match device: full | thin | none"
         required: true
         default: "thin"
 
@@ -39,9 +41,17 @@ jobs:
           echo "clang   = ${{ github.event.inputs.clang_ver }}"
           echo "btf     = ${{ github.event.inputs.btf }}"
           echo "lto     = ${{ github.event.inputs.lto }}"
-          echo "target  = Patched USB HID Gadget Driver (f_hid_fix)"
+          echo "target  = Patched USB HID Gadget Driver (f_hid_fix) + Native Go FIDO2 Daemon"
           SHORT=$(echo "${{ github.event.inputs.kcommit }}" | cut -c1-12)
           echo "short=$SHORT" >> "$GITHUB_OUTPUT"
+
+      - name: Sanity-check shell scripts
+        run: |
+          sh -n drivers/usb-f-hid-fido2/scripts/verify-fido-support.sh
+          sh -n drivers/usb-f-hid-fido2/packaging-f-hid/customize.sh
+          sh -n drivers/usb-f-hid-fido2/packaging-f-hid/service.sh
+          sh -n drivers/usb-f-hid-fido2/packaging-f-hid/action.sh
+          sh -n drivers/usb-f-hid-fido2/packaging-f-hid/uninstall.sh
 
       - name: Free disk space
         run: |
@@ -50,30 +60,7 @@ jobs:
 
       - name: Install deps
         run: |
-          # 1) Reliable public DNS resolvers (Cloudflare, Google, Quad9)
-          sudo sh -c 'printf "nameserver 1.1.1.1\nnameserver 8.8.8.8\nnameserver 9.9.9.9\n" > /etc/resolv.conf'
-
-          # 2) Populate multi-mirror fallback list
-          sudo sh -c 'cat > /etc/apt/apt-mirrors.txt << "EOF"
-          http://archive.ubuntu.com/ubuntu/
-          http://mirrors.edge.kernel.org/ubuntu/
-          http://ftp.osuosl.org/pub/ubuntu/
-          http://mirror.math.princeton.edu/pub/ubuntu/
-          EOF'
-          sudo sed -i 's|http://.*azure.*ubuntu.com/ubuntu/|http://archive.ubuntu.com/ubuntu/|g' /etc/apt/sources.list /etc/apt/sources.list.d/* 2>/dev/null || true
-
-          # 3) Resilient mirror update loop with automatic fallback
-          UPDATED=0
-          for M in "http://archive.ubuntu.com/ubuntu" "http://mirrors.edge.kernel.org/ubuntu" "http://ftp.osuosl.org/pub/ubuntu"; do
-            echo "Attempting apt update using mirror: $M"
-            sudo sed -i "s|http://archive.ubuntu.com/ubuntu|$M|g" /etc/apt/sources.list 2>/dev/null || true
-            if sudo apt-get update -y; then
-              UPDATED=1
-              break
-            fi
-            sleep 2
-          done
-
+          sudo apt-get update -y
           sudo apt-get install -y -o Acquire::Retries=5 --fix-missing \
             bc bison flex libssl-dev libelf-dev \
             lz4 cpio kmod git curl zip file dwarves
@@ -86,7 +73,7 @@ jobs:
             "https://android.googlesource.com/kernel/common/+/$H")
           echo "gitiles HTTP $CODE for $H"
           if [ "$CODE" != "200" ]; then
-            echo "::error::Commit $H is not public on ACK."
+            echo "::error::Commit $H is not public on ACK. Find the vendor GPL drop for your device."
             exit 1
           fi
 
@@ -97,7 +84,7 @@ jobs:
           path: |
             ks
             clang
-          key: gki-kernel-${{ github.event.inputs.kcommit }}-${{ github.event.inputs.clang_ver }}-${{ github.event.inputs.lto }}-${{ github.event.inputs.btf }}-bt1
+          key: gki-kernel-${{ github.event.inputs.kcommit }}-${{ github.event.inputs.clang_ver }}-${{ github.event.inputs.lto }}-${{ github.event.inputs.btf }}-hid2
           restore-keys: |
             gki-kernel-${{ github.event.inputs.kcommit }}-${{ github.event.inputs.clang_ver }}-
             gki-kernel-${{ github.event.inputs.kcommit }}-
@@ -140,7 +127,7 @@ jobs:
             done
             return 1
           }
-          for BR in android13-release android14-release android12-release android15-release android16-release main master; do
+          for BR in android12-release android13-release android14-release android15-release android16-release main master; do
             URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/$BR/$CV.tar.gz"
             echo "Trying $BR ..."
             if fetch "$URL"; then
@@ -162,6 +149,12 @@ jobs:
           LTO: ${{ github.event.inputs.lto }}
         run: |
           export PATH=$GITHUB_WORKSPACE/clang/bin:$PATH
+          {
+            echo "CONFIG_USB_GADGET=y"
+            echo "CONFIG_USB_CONFIGFS=y"
+            echo "CONFIG_USB_CONFIGFS_F_HID=m"
+          } >> arch/arm64/configs/gki_defconfig
+
           make LLVM=1 ARCH=arm64 O=out gki_defconfig
 
           if [ "$BTF" != "y" ]; then
@@ -170,17 +163,10 @@ jobs:
           case "$LTO" in
             thin) ./scripts/config --file out/.config -d LTO_CLANG_FULL -e LTO_CLANG_THIN ;;
             none) ./scripts/config --file out/.config -d LTO_CLANG_FULL -d LTO_CLANG_THIN -e LTO_NONE ;;
-            *)    : ;;
+            *)    ./scripts/config --file out/.config -d LTO_CLANG_THIN -e LTO_CLANG_FULL ;;
           esac
 
           make LLVM=1 ARCH=arm64 O=out olddefconfig
-
-      - name: Prepare kernel for external modules
-        if: steps.cache-kernel.outputs.cache-hit != 'true'
-        working-directory: ks
-        run: |
-          export PATH=$GITHUB_WORKSPACE/clang/bin:$PATH
-          make LLVM=1 ARCH=arm64 O=out modules_prepare
 
       - name: Add swap
         run: |
@@ -191,6 +177,26 @@ jobs:
           sudo swapon /mnt/swapfile
           free -h
 
+      - name: Prepare kernel & Module.symvers for target commit
+        if: steps.cache-kernel.outputs.cache-hit != 'true'
+        working-directory: ks
+        run: |
+          export PATH=$GITHUB_WORKSPACE/clang/bin:$PATH
+          make LLVM=1 ARCH=arm64 O=out modules_prepare
+
+          COMMIT="${{ github.event.inputs.kcommit }}"
+          case "$COMMIT" in
+            e787d6ac4af0*)
+              echo "Using reference Module.symvers for e787d6ac4af0..."
+              cp "$GITHUB_WORKSPACE/drivers/usb-f-hid-fido2/f_hid_fix/Module.symvers" out/Module.symvers
+              cp "$GITHUB_WORKSPACE/drivers/usb-f-hid-fido2/f_hid_fix/Module.symvers" Module.symvers
+              ;;
+            *)
+              echo "Building vmlinux & Module.symvers for target commit $COMMIT so KMI CRCs match..."
+              make -j$(nproc) LLVM=1 ARCH=arm64 O=out vmlinux modules
+              ;;
+          esac
+
       - name: Save Kernel & Clang Cache
         if: steps.cache-kernel.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
@@ -198,32 +204,11 @@ jobs:
           path: |
             ks
             clang
-          key: ${{ steps.cache-kernel.outputs.cache-primary-key || format('gki-kernel-{0}-{1}-{2}-{3}-hid1', github.event.inputs.kcommit, github.event.inputs.clang_ver, github.event.inputs.lto, github.event.inputs.btf) }}
-
-      - name: Stage reference Module.symvers for exact KMI matching
-        run: |
-          mkdir -p ks/out
-          if [ -f "drivers/usb-f-hid-fido2/f_hid_fix/Module.symvers" ]; then
-            echo "Staging drivers/usb-f-hid-fido2/f_hid_fix/Module.symvers into ks/out/..."
-            cp drivers/usb-f-hid-fido2/f_hid_fix/Module.symvers ks/out/Module.symvers
-            cp drivers/usb-f-hid-fido2/f_hid_fix/Module.symvers ks/Module.symvers
-          elif [ -f "ref_modules/Module.symvers" ]; then
-            echo "Staging ref_modules/Module.symvers into ks/out/..."
-            cp ref_modules/Module.symvers ks/out/Module.symvers
-            cp ref_modules/Module.symvers ks/Module.symvers
-          fi
-          if [ -f "ks/out/Module.symvers" ]; then
-            echo "=== Verified Module.symvers in ks/out/ ==="
-            grep -w module_layout ks/out/Module.symvers || true
-          else
-            echo "::error::Module.symvers not found in ks/out/!"
-            exit 1
-          fi
+          key: gki-kernel-${{ github.event.inputs.kcommit }}-${{ github.event.inputs.clang_ver }}-${{ github.event.inputs.lto }}-${{ github.event.inputs.btf }}-hid2
 
       - name: Build Patched USB HID Gadget Modules
         run: |
           export PATH=$GITHUB_WORKSPACE/clang/bin:$PATH
-          echo "Building patched f_hid modules against prepared kernel..."
           make -j$(nproc) -C "$GITHUB_WORKSPACE/ks/out" \
             M="$(pwd)/drivers/usb-f-hid-fido2/f_hid_fix" \
             ARCH=arm64 \
@@ -238,23 +223,27 @@ jobs:
           fi
           find drivers/usb-f-hid-fido2/f_hid_fix -name "*.ko" -exec ls -la {} \;
 
-      - name: Show module_layout CRC
-        if: always()
-        working-directory: ks
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+
+      - name: Test and build static ARM64 FIDO2 daemon
+        working-directory: drivers/usb-f-hid-fido2/fido-daemon
         run: |
-          echo "=== module_layout CRC ==="
-          grep -w module_layout out/Module.symvers || echo "not found"
+          CGO_ENABLED=0 go test -v ./...
+          mkdir -p ../../../ko
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="-s -w" -o ../../../ko/fido_key .
+          ls -lh ../../../ko/fido_key
 
       - name: Collect compiled modules
-        if: always()
         run: |
           mkdir -p ko
-          find drivers/usb-f-hid-fido2/f_hid_fix -name "*.ko" -exec cp {} ko/ \; 2>/dev/null || true
+          find drivers/usb-f-hid-fido2/f_hid_fix -name "*.ko" -exec cp {} ko/ \;
           cp ks/out/Module.symvers ko/ 2>/dev/null || true
-          echo "=== Collected kernel modules ==="
           ls -la ko/
 
-      - name: Package Magisk/KernelSU module
+      - name: Package Magisk/KernelSU module zip
         id: pkg
         run: |
           set -e
@@ -262,30 +251,28 @@ jobs:
           SHORT="$(echo "$COMMIT" | cut -c1-12)"
           PKG="pkg"
           rm -rf "$PKG"
-          mkdir -p "$PKG/modules" "$PKG/META-INF/com/google/android"
+          mkdir -p "$PKG/modules" "$PKG/bin" "$PKG/webroot" "$PKG/META-INF/com/google/android"
 
-          # Modules
-          cp ko/*.ko "$PKG/modules/" 2>/dev/null || true
+          cp ko/*.ko "$PKG/modules/"
+          cp ko/fido_key "$PKG/bin/fido_key"
 
-          # module.prop
           cat > "$PKG/module.prop" <<PROP
           id=gki_f_hid_fix_${SHORT}
           name=GKI USB HID Gadget Fix (FIDO2 / Hotplug Safe)
           version=${SHORT}
-          versionCode=1
+          versionCode=2
           author=Rian-yes
-          description=Patched USB HID Gadget driver for GKI 5.15. Prevents DWC3 controller crash on cable disconnect, unbind, and process exit. Supports FIDO2 WebAuthn keys via /dev/hidg*.
+          description=Patched USB HID Gadget driver + native Go FIDO2 daemon for GKI (${{ github.event.inputs.kbranch }} / ${SHORT}). Composite MTP/ADB safe with USB tethering auto-yield and KernelSU WebUI.
           PROP
-          echo "actionIcon=" >> "$PKG/module.prop"
 
-          # Scripts from packaging-f-hid
           cp drivers/usb-f-hid-fido2/packaging-f-hid/customize.sh "$PKG/customize.sh"
           cp drivers/usb-f-hid-fido2/packaging-f-hid/service.sh "$PKG/service.sh"
           cp drivers/usb-f-hid-fido2/packaging-f-hid/action.sh "$PKG/action.sh"
           cp drivers/usb-f-hid-fido2/packaging-f-hid/uninstall.sh "$PKG/uninstall.sh"
-          chmod 755 "$PKG/customize.sh" "$PKG/service.sh" "$PKG/action.sh" "$PKG/uninstall.sh"
+          cp drivers/usb-f-hid-fido2/packaging-f-hid/webroot/index.html "$PKG/webroot/index.html"
+          chmod 755 "$PKG/customize.sh" "$PKG/service.sh" "$PKG/action.sh" "$PKG/uninstall.sh" "$PKG/bin/fido_key"
+          chmod 644 "$PKG/webroot/index.html"
 
-          # Installer shim
           cat > "$PKG/META-INF/com/google/android/update-binary" <<'UB'
           #!/sbin/sh
           umask 022
@@ -297,19 +284,20 @@ jobs:
           echo "#MAGISK" > "$PKG/META-INF/com/google/android/updater-script"
           chmod 755 "$PKG/META-INF/com/google/android/update-binary"
 
-          echo "module tree ready:"
-          find "$PKG" -maxdepth 2 -type f | sort
+          mkdir -p out_zip
+          (cd "$PKG" && zip -r9 "../out_zip/gki-f-hid-fix-${SHORT}.zip" .)
+          ls -lh out_zip/
           echo "zipname=gki-f-hid-fix-${SHORT}" >> "$GITHUB_OUTPUT"
 
-      - name: Upload Magisk module (flashable as-is)
+      - name: Upload flashable Magisk/KernelSU zip
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.pkg.outputs.zipname || 'gki-f-hid-fix' }}
-          path: pkg/
+          path: out_zip/*.zip
 
-      - name: Upload raw modules
+      - name: Upload raw modules & binary
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: f-hid-modules-${{ steps.info.outputs.short || 'out' }}
+          name: f-hid-artifacts-${{ steps.info.outputs.short || 'out' }}
           path: ko/
