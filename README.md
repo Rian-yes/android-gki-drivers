@@ -33,9 +33,9 @@ Because Samsung ships `5.15.153-android13-3-28444519` without a git commit hash 
 | Driver Stack | Directory | Kernel Modules / Binaries | CI Workflow | Documentation |
 | :--- | :--- | :--- | :--- | :--- |
 | **RTL8723DU USB Wi-Fi** | [`drivers/rtl8723du-wifi/`](drivers/rtl8723du-wifi/) | `rtl8723du.ko`, `cfg80211.ko`, `mac80211.ko` (STA + Monitor/Injection) | [`.github/workflows/build-rtl8723du-wifi.yml`](.github/workflows/build-rtl8723du-wifi.yml) | [Wi-Fi README](drivers/rtl8723du-wifi/README.md) |
-| **RTL8723DU BLE / Bluetooth** | [`drivers/rtl8723du-bt/`](drivers/rtl8723du-bt/) | `btusb.ko`, `btrtl.ko`, `bt_core`, `btup` | [`.github/workflows/build-rtl8723du-bt.yml`](.github/workflows/build-rtl8723du-bt.yml) | [BT README](drivers/rtl8723du-bt/README.md) |
+| **RTL8723DU Wi-Fi + BLE / Bluetooth (Unified)** | [`drivers/rtl8723du-bt/`](drivers/rtl8723du-bt/) | `rtw88_*.ko`, `cfg80211.ko`, `mac80211.ko`, `btusb.ko`, `btrtl.ko`, `bt_core`, `btup` | [`.github/workflows/build-rtl8723du-bt.yml`](.github/workflows/build-rtl8723du-bt.yml) | [Wi-Fi + BT README](drivers/rtl8723du-bt/README.md) |
 | **Hardened USB HID Gadget + FIDO2 Key** | [`drivers/usb-f-hid-fido2/`](drivers/usb-f-hid-fido2/) | `usb_f_hid_fix.ko`, `fido_key` (static Go daemon), KernelSU WebUI, `verify-fido-support.sh` | [`.github/workflows/build-f-hid.yml`](.github/workflows/build-f-hid.yml) | [FIDO2 Guide](docs/f_hid_hardening_and_fido2_guide.md) & [Module README](drivers/usb-f-hid-fido2/README.md) |
-| **Generic GKI Auto-Builder** | [`drivers/rtl8723du-wifi/scripts/`](drivers/rtl8723du-wifi/scripts/) | `detect.sh` | [`.github/workflows/build-auto.yml`](.github/workflows/build-auto.yml) | [Automation Guide](drivers/rtl8723du-wifi/AUTOMATION.md) |
+| **Generic GKI Wi-Fi Auto-Builder** | [`drivers/rtl8723du-wifi/scripts/`](drivers/rtl8723du-wifi/scripts/) | `detect.sh` (USB Wi-Fi drivers only) | [`.github/workflows/build-auto.yml`](.github/workflows/build-auto.yml) | [Automation Guide](drivers/rtl8723du-wifi/AUTOMATION.md) |
 
 ---
 
