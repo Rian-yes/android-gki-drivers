@@ -101,7 +101,7 @@ If `insmod` fails, immediately check `dmesg | tail -n 30` for `Unknown symbol`, 
 
 ---
 
-## Building Modules Using a Coding Agent (Recommended Workflow)
+## Building Modules Using a Coding Agent (Recommended Workflow) [Slightly risky always check what the agent changes]
 
 Coding agents (Antigravity, Claude Code, Codex, Cursor, etc.) are remarkably effective at porting and debugging Android `.ko` modules **if you give them direct read/test access to the phone and a fast CI feedback loop**.
 
