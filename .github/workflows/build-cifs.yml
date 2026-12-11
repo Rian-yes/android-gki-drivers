@@ -181,7 +181,8 @@ jobs:
           make ARCH=arm64 LLVM=1 LLVM_IAS=1 -j$(nproc) M=fs/smbfs_common modules || true
           make ARCH=arm64 LLVM=1 LLVM_IAS=1 -j$(nproc) M=net/dns_resolver modules || true
           make ARCH=arm64 LLVM=1 LLVM_IAS=1 -j$(nproc) M=fs/nls modules
-          make ARCH=arm64 LLVM=1 LLVM_IAS=1 -j$(nproc) M=fs/cifs modules
+          make ARCH=arm64 LLVM=1 LLVM_IAS=1 -j$(nproc) M=fs/cifs \
+            KBUILD_EXTRA_SYMBOLS="$PWD/fs/smbfs_common/Module.symvers $PWD/net/dns_resolver/Module.symvers" modules
 
       - name: Collect & inspect built .ko modules
         run: |
