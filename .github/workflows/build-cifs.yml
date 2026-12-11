@@ -175,6 +175,9 @@ jobs:
         run: |
           export PATH="$PWD/clang/bin:$PATH"
           cd ks
+          if ! grep -q "VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver" fs/cifs/cifsfs.c; then
+            echo 'MODULE_IMPORT_NS(VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);' >> fs/cifs/cifsfs.c
+          fi
           make ARCH=arm64 LLVM=1 LLVM_IAS=1 -j$(nproc) M=fs/smbfs_common modules || true
           make ARCH=arm64 LLVM=1 LLVM_IAS=1 -j$(nproc) M=net/dns_resolver modules || true
           make ARCH=arm64 LLVM=1 LLVM_IAS=1 -j$(nproc) M=fs/nls modules
