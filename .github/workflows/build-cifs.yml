@@ -1,0 +1,180 @@
+name: Build CIFS (SMB) Kernel Module & Helpers
+
+# Defaults target Samsung Galaxy A35 5G (SM-A356E / android13-5.15).
+on:
+  workflow_dispatch:
+    inputs:
+      kbranch:
+        description: "ACK branch matching your kernel: android12-5.10 | android13-5.15 | android14-6.1 | android15-6.6"
+        required: true
+        default: "android13-5.15"
+      kcommit:
+        description: "Exact ACK commit (COMMIT_SHORT / full hash)."
+        required: true
+        default: "e787d6ac4af04c06a0120ad773820d43f9b851a9"
+      clang_ver:
+        description: "Android Clang version (e.g. clang-r450784d)."
+        required: true
+        default: "clang-r450784d"
+      btf:
+        description: "Keep CONFIG_DEBUG_INFO_BTF? (y = device has BTF=y)"
+        required: true
+        default: "y"
+      lto:
+        description: "LTO mode to match device: full | thin | none"
+        required: true
+        default: "thin"
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Show inputs
+        id: info
+        run: |
+          echo "branch  = ${{ github.event.inputs.kbranch }}"
+          echo "commit  = ${{ github.event.inputs.kcommit }}"
+          echo "clang   = ${{ github.event.inputs.clang_ver }}"
+          echo "btf     = ${{ github.event.inputs.btf }}"
+          echo "lto     = ${{ github.event.inputs.lto }}"
+          SHORT=$(echo "${{ github.event.inputs.kcommit }}" | cut -c1-12)
+          echo "short=$SHORT" >> "$GITHUB_OUTPUT"
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          df -h
+
+      - name: Install deps
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y -o Acquire::Retries=5 --fix-missing \
+            bc bison flex libssl-dev libelf-dev \
+            lz4 cpio kmod git curl zip file dwarves
+          pahole --version || true
+
+      - name: Verify commit is public
+        run: |
+          H="${{ github.event.inputs.kcommit }}"
+          CODE=$(curl -s -o /dev/null -w '%{http_code}' \
+            "https://android.googlesource.com/kernel/common/+/$H")
+          echo "gitiles HTTP $CODE for $H"
+          if [ "$CODE" != "200" ]; then
+            echo "::error::Commit $H is not public on ACK. Find the vendor GPL drop for your device."
+            exit 1
+          fi
+
+      - name: Restore Kernel & Clang Cache
+        id: cache-kernel
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ks
+            clang
+          key: gki-kernel-${{ github.event.inputs.kcommit }}-${{ github.event.inputs.clang_ver }}-${{ github.event.inputs.lto }}-${{ github.event.inputs.btf }}-cifs
+          restore-keys: |
+            gki-kernel-${{ github.event.inputs.kcommit }}-${{ github.event.inputs.clang_ver }}-
+            gki-kernel-${{ github.event.inputs.kcommit }}-
+
+      - name: Fetch kernel source (exact commit)
+        if: steps.cache-kernel.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ks
+          URL="https://android.googlesource.com/kernel/common/+archive/${{ github.event.inputs.kcommit }}.tar.gz"
+          ok=0
+          for try in 1 2 3 4 5; do
+            echo "kernel source download, attempt $try ..."
+            rm -f k.tar.gz
+            if curl -fsSL --retry 3 --retry-delay 3 --retry-all-errors \
+                 --http1.1 "$URL" -o k.tar.gz \
+               && gzip -t k.tar.gz 2>/dev/null; then
+              ok=1; break
+            fi
+            echo "  incomplete/corrupt, retrying..."; sleep 5
+          done
+          if [ "$ok" != "1" ]; then
+            echo "::error::Could not download the kernel source archive after 5 attempts."
+            exit 1
+          fi
+          tar -xzf k.tar.gz -C ks
+          rm -f k.tar.gz
+          ls ks/Makefile && head -3 ks/Makefile
+
+      - name: Fetch Android Clang
+        if: steps.cache-kernel.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p clang
+          CV="${{ github.event.inputs.clang_ver }}"
+          URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/$CV.tar.gz"
+          curl -fsSL --retry 3 --retry-delay 3 "$URL" -o clang.tar.gz
+          tar -xzf clang.tar.gz -C clang
+          rm -f clang.tar.gz
+          clang/bin/clang --version
+
+      - name: Configure kernel & enable CIFS + helpers
+        run: |
+          export PATH="$PWD/clang/bin:$PATH"
+          cd ks
+          make ARCH=arm64 LLVM=1 LLVM_IAS=1 gki_defconfig
+
+          # Match LTO and BTF settings
+          if [ "${{ github.event.inputs.lto }}" = "thin" ]; then
+            ./scripts/config --enable LTO_CLANG_THIN --disable LTO_CLANG_FULL
+          elif [ "${{ github.event.inputs.lto }}" = "full" ]; then
+            ./scripts/config --enable LTO_CLANG_FULL --disable LTO_CLANG_THIN
+          else
+            ./scripts/config --disable LTO_CLANG_THIN --disable LTO_CLANG_FULL
+          fi
+
+          if [ "${{ github.event.inputs.btf }}" = "y" ]; then
+            ./scripts/config --enable DEBUG_INFO_BTF
+          else
+            ./scripts/config --disable DEBUG_INFO_BTF
+          fi
+
+          # Enable CIFS and required helper modules
+          ./scripts/config --module CIFS
+          ./scripts/config --enable CIFS_XATTR --enable CIFS_POSIX --enable CIFS_ALLOW_INSECURE_LEGACY
+          ./scripts/config --module SMBFS_COMMON
+          ./scripts/config --module DNS_RESOLVER
+          ./scripts/config --module NLS_UTF8
+
+          make ARCH=arm64 LLVM=1 LLVM_IAS=1 olddefconfig
+          make ARCH=arm64 LLVM=1 LLVM_IAS=1 -j$(nproc) modules_prepare
+
+      - name: Save Kernel & Clang Cache
+        if: steps.cache-kernel.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ks
+            clang
+          key: gki-kernel-${{ github.event.inputs.kcommit }}-${{ github.event.inputs.clang_ver }}-${{ github.event.inputs.lto }}-${{ github.event.inputs.btf }}-cifs
+
+      - name: Build CIFS & helper modules
+        run: |
+          export PATH="$PWD/clang/bin:$PATH"
+          cd ks
+          make ARCH=arm64 LLVM=1 LLVM_IAS=1 -j$(nproc) M=fs/smbfs_common modules || true
+          make ARCH=arm64 LLVM=1 LLVM_IAS=1 -j$(nproc) M=net/dns_resolver modules || true
+          make ARCH=arm64 LLVM=1 LLVM_IAS=1 -j$(nproc) M=fs/nls modules
+          make ARCH=arm64 LLVM=1 LLVM_IAS=1 -j$(nproc) M=fs/cifs modules
+
+      - name: Collect & inspect built .ko modules
+        run: |
+          mkdir -p out/modules
+          find ks/fs/cifs ks/fs/smbfs_common ks/net/dns_resolver ks/fs/nls -name "*.ko" -exec cp -v {} out/modules/ \;
+          ls -lh out/modules/
+          for m in out/modules/*.ko; do
+            echo "=== $m ==="
+            modinfo "$m" | grep -E "filename|vermagic|depends" || true
+          done
+
+      - name: Upload CIFS modules artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cifs-modules-${{ steps.info.outputs.short }}
+          path: out/modules/*.ko
