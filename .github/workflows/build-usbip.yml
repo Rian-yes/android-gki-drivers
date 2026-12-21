@@ -47,7 +47,6 @@ jobs:
         run: |
           sh -n drivers/usbip/packaging/customize.sh
           sh -n drivers/usbip/packaging/post-fs-data.sh
-          sh -n drivers/usbip/packaging/soft-reboot-vold.sh
           sh -n drivers/usbip/packaging/service.sh
           sh -n drivers/usbip/packaging/action.sh
           sh -n drivers/usbip/packaging/uninstall.sh
@@ -262,13 +261,12 @@ jobs:
 
           cp drivers/usbip/packaging/customize.sh "$PKG/customize.sh"
           cp drivers/usbip/packaging/post-fs-data.sh "$PKG/post-fs-data.sh"
-          cp drivers/usbip/packaging/soft-reboot-vold.sh "$PKG/soft-reboot-vold.sh"
           cp drivers/usbip/packaging/service.sh "$PKG/service.sh"
           cp drivers/usbip/packaging/action.sh "$PKG/action.sh"
           cp drivers/usbip/packaging/uninstall.sh "$PKG/uninstall.sh"
           cp drivers/usbip/packaging/sepolicy.rule "$PKG/sepolicy.rule"
           cp drivers/usbip/packaging/webroot/index.html "$PKG/webroot/index.html"
-          chmod 755 "$PKG/customize.sh" "$PKG/post-fs-data.sh" "$PKG/soft-reboot-vold.sh" "$PKG/service.sh" "$PKG/action.sh" "$PKG/uninstall.sh" "$PKG/bin/usbip" "$PKG/system/bin/usbip"
+          chmod 755 "$PKG/customize.sh" "$PKG/post-fs-data.sh" "$PKG/service.sh" "$PKG/action.sh" "$PKG/uninstall.sh" "$PKG/bin/usbip" "$PKG/system/bin/usbip"
           chmod 644 "$PKG/sepolicy.rule" "$PKG/webroot/index.html"
 
           cat > "$PKG/META-INF/com/google/android/update-binary" <<'UB'
