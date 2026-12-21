@@ -43,6 +43,13 @@ jobs:
           SHORT=$(echo "${{ github.event.inputs.kcommit }}" | cut -c1-12)
           echo "short=$SHORT" >> "$GITHUB_OUTPUT"
 
+      - name: Sanity-check packaging shell scripts
+        run: |
+          sh -n drivers/usbip/packaging/customize.sh
+          sh -n drivers/usbip/packaging/service.sh
+          sh -n drivers/usbip/packaging/action.sh
+          sh -n drivers/usbip/packaging/uninstall.sh
+
       - name: Free disk space
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost
@@ -216,8 +223,71 @@ jobs:
             modinfo "$m" | grep -E "filename|vermagic|depends" || true
           done
 
-      - name: Upload USB/IP modules artifact
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+
+      - name: Test and build static ARM64 usbip CLI
+        working-directory: drivers/usbip/usbip-cli
+        run: |
+          CGO_ENABLED=0 go test -v ./...
+          mkdir -p ../../../out/modules
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="-s -w" -o ../../../out/modules/usbip .
+          ls -lh ../../../out/modules/usbip
+
+      - name: Package KernelSU / Magisk module zip
+        id: pkg
+        run: |
+          set -e
+          SHORT="${{ steps.info.outputs.short }}"
+          PKG="pkg"
+          rm -rf "$PKG"
+          mkdir -p "$PKG/modules" "$PKG/bin" "$PKG/system/bin" "$PKG/META-INF/com/google/android"
+
+          cp out/modules/*.ko "$PKG/modules/"
+          cp out/modules/usbip "$PKG/bin/usbip"
+          cp out/modules/usbip "$PKG/system/bin/usbip"
+
+          cat > "$PKG/module.prop" <<PROP
+          id=gki_usbip_${SHORT}
+          name=GKI USB/IP Client (vhci-hcd + usbip)
+          version=${SHORT}
+          versionCode=1
+          author=Rian-yes
+          description=USB/IP virtual host controller (usbip-core.ko + vhci-hcd.ko) and static ARM64 usbip CLI for GKI (${{ github.event.inputs.kbranch }} / ${SHORT}).
+          PROP
+
+          cp drivers/usbip/packaging/customize.sh "$PKG/customize.sh"
+          cp drivers/usbip/packaging/service.sh "$PKG/service.sh"
+          cp drivers/usbip/packaging/action.sh "$PKG/action.sh"
+          cp drivers/usbip/packaging/uninstall.sh "$PKG/uninstall.sh"
+          chmod 755 "$PKG/customize.sh" "$PKG/service.sh" "$PKG/action.sh" "$PKG/uninstall.sh" "$PKG/bin/usbip" "$PKG/system/bin/usbip"
+
+          cat > "$PKG/META-INF/com/google/android/update-binary" <<'UB'
+          #!/sbin/sh
+          umask 022
+          OUTFD=$2; ZIP=$3
+          . /data/adb/magisk/util_functions.sh 2>/dev/null || true
+          install_module
+          exit 0
+          UB
+          echo "#MAGISK" > "$PKG/META-INF/com/google/android/updater-script"
+          chmod 755 "$PKG/META-INF/com/google/android/update-binary"
+
+          mkdir -p out_zip
+          (cd "$PKG" && zip -r9 "../out_zip/gki-usbip-${SHORT}.zip" .)
+          ls -lh out_zip/
+          echo "zipname=gki-usbip-${SHORT}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload flashable KernelSU / Magisk zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.pkg.outputs.zipname || 'gki-usbip' }}
+          path: out_zip/*.zip
+
+      - name: Upload USB/IP modules & CLI artifact
         uses: actions/upload-artifact@v4
         with:
           name: usbip-modules-${{ steps.info.outputs.short }}
-          path: out/modules/*.ko
+          path: out/modules/*
