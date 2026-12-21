@@ -279,7 +279,15 @@ async function mountBlk(blk, fstype) {
     tries++;
     await refreshAll();
     const out = document.getElementById("usbipDrivesList").innerText || "";
-    if (out.includes("Mounted:") || tries >= 25) clearInterval(t);
+    if (out.includes("Mounted:")) {
+      log("Mounted successfully (" + (tries * 2) + "s).");
+      clearInterval(t);
+    } else if (tries >= 45) {
+      log("Mount still running in background; tap Refresh in a moment.");
+      clearInterval(t);
+    } else {
+      log("Mounting in background... (" + (tries * 2) + "s)");
+    }
   }, 2000);
 }
 
