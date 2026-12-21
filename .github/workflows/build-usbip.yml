@@ -1,0 +1,222 @@
+name: Build USB/IP Kernel Modules (parametrized)
+
+# Defaults target Samsung Galaxy A35 5G (SM-A356E / android13-5.15).
+on:
+  workflow_dispatch:
+    inputs:
+      kbranch:
+        description: "ACK branch matching your kernel: android12-5.10 | android13-5.15 | android14-6.1 | android15-6.6"
+        required: true
+        default: "android13-5.15"
+      kcommit:
+        description: "Exact ACK commit (COMMIT_SHORT / full hash)."
+        required: true
+        default: "e787d6ac4af04c06a0120ad773820d43f9b851a9"
+      clang_ver:
+        description: "Android Clang version (e.g. clang-r450784d)."
+        required: true
+        default: "clang-r450784d"
+      btf:
+        description: "Keep CONFIG_DEBUG_INFO_BTF? (y = device has BTF=y)"
+        required: true
+        default: "y"
+      lto:
+        description: "LTO mode to match device: full | thin | none"
+        required: true
+        default: "thin"
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Show inputs
+        id: info
+        run: |
+          echo "branch  = ${{ github.event.inputs.kbranch }}"
+          echo "commit  = ${{ github.event.inputs.kcommit }}"
+          echo "clang   = ${{ github.event.inputs.clang_ver }}"
+          echo "btf     = ${{ github.event.inputs.btf }}"
+          echo "lto     = ${{ github.event.inputs.lto }}"
+          SHORT=$(echo "${{ github.event.inputs.kcommit }}" | cut -c1-12)
+          echo "short=$SHORT" >> "$GITHUB_OUTPUT"
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          df -h
+
+      - name: Install deps
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y -o Acquire::Retries=5 --fix-missing \
+            bc bison flex libssl-dev libelf-dev \
+            lz4 cpio kmod git curl zip file dwarves
+          pahole --version || true
+
+      - name: Verify commit is public
+        run: |
+          H="${{ github.event.inputs.kcommit }}"
+          CODE=$(curl -s -o /dev/null -w '%{http_code}' \
+            "https://android.googlesource.com/kernel/common/+/$H")
+          echo "gitiles HTTP $CODE for $H"
+          if [ "$CODE" != "200" ]; then
+            echo "::error::Commit $H is not public on ACK. Find the vendor GPL drop for your device."
+            exit 1
+          fi
+
+      - name: Restore Kernel & Clang Cache
+        id: cache-kernel
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ks
+            clang
+          key: gki-kernel-${{ github.event.inputs.kcommit }}-${{ github.event.inputs.clang_ver }}-${{ github.event.inputs.lto }}-${{ github.event.inputs.btf }}-usbip
+          restore-keys: |
+            gki-kernel-${{ github.event.inputs.kcommit }}-${{ github.event.inputs.clang_ver }}-
+            gki-kernel-${{ github.event.inputs.kcommit }}-
+
+      - name: Fetch kernel source (exact commit)
+        if: steps.cache-kernel.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ks
+          URL="https://android.googlesource.com/kernel/common/+archive/${{ github.event.inputs.kcommit }}.tar.gz"
+          ok=0
+          for try in 1 2 3 4 5; do
+            echo "kernel source download, attempt $try ..."
+            rm -f k.tar.gz
+            if curl -fsSL --retry 3 --retry-delay 3 --retry-all-errors \
+                 --http1.1 "$URL" -o k.tar.gz \
+               && gzip -t k.tar.gz 2>/dev/null; then
+              ok=1; break
+            fi
+            echo "  incomplete/corrupt, retrying..."; sleep 5
+          done
+          if [ "$ok" != "1" ]; then
+            echo "::error::Could not download the kernel source archive after 5 attempts."
+            exit 1
+          fi
+          tar -xzf k.tar.gz -C ks
+          rm -f k.tar.gz
+          ls ks/Makefile && head -3 ks/Makefile
+
+      - name: Fetch Android Clang
+        if: steps.cache-kernel.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p clang
+          CV="${{ github.event.inputs.clang_ver }}"
+          got=0
+          fetch() {
+            for try in 1 2 3; do
+              if curl -fsSL --retry 3 --retry-delay 2 "$1" -o c.tar.gz \
+                 && file c.tar.gz | grep -q gzip; then return 0; fi
+              echo "   retry $try failed"; sleep 3
+            done
+            return 1
+          }
+          for BR in android12-release android13-release android14-release android15-release android16-release main master; do
+            URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/$BR/$CV.tar.gz"
+            echo "Trying $BR ..."
+            if fetch "$URL"; then
+              tar -xzf c.tar.gz -C clang && got=1 && echo "OK from $BR" && break
+            fi
+            rm -f c.tar.gz
+          done
+          if [ "$got" != "1" ]; then
+            echo "::error::Could not fetch $CV from any known branch."
+            exit 1
+          fi
+          clang/bin/clang --version
+
+      - name: Configure kernel & enable USB/IP
+        if: steps.cache-kernel.outputs.cache-hit != 'true'
+        working-directory: ks
+        env:
+          BTF: ${{ github.event.inputs.btf }}
+          LTO: ${{ github.event.inputs.lto }}
+        run: |
+          export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
+          make LLVM=1 LLVM_IAS=1 ARCH=arm64 O=out gki_defconfig
+
+          if [ "$BTF" != "y" ]; then
+            ./scripts/config --file out/.config -d DEBUG_INFO_BTF
+          else
+            ./scripts/config --file out/.config -e DEBUG_INFO_BTF
+          fi
+
+          case "$LTO" in
+            thin) ./scripts/config --file out/.config -d LTO_CLANG_FULL -e LTO_CLANG_THIN ;;
+            none) ./scripts/config --file out/.config -d LTO_CLANG_FULL -d LTO_CLANG_THIN -e LTO_NONE ;;
+            *)    ./scripts/config --file out/.config -d LTO_CLANG_THIN -e LTO_CLANG_FULL ;;
+          esac
+
+          ./scripts/config --file out/.config --module USBIP_CORE
+          ./scripts/config --file out/.config --module USBIP_VHCI_HCD
+          ./scripts/config --file out/.config --set-val USBIP_VHCI_HC_PORTS 8
+          ./scripts/config --file out/.config --set-val USBIP_VHCI_NR_HCS 1
+
+          make LLVM=1 LLVM_IAS=1 ARCH=arm64 O=out olddefconfig
+
+      - name: Add swap
+        run: |
+          sudo swapoff -a || true
+          sudo fallocate -l 24G /mnt/swapfile
+          sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile
+          sudo swapon /mnt/swapfile
+          free -h
+
+      - name: Prepare kernel & Module.symvers for target commit
+        if: steps.cache-kernel.outputs.cache-hit != 'true'
+        working-directory: ks
+        run: |
+          export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
+          make LLVM=1 LLVM_IAS=1 ARCH=arm64 O=out -j$(nproc) modules_prepare
+
+          COMMIT="${{ github.event.inputs.kcommit }}"
+          case "$COMMIT" in
+            e787d6ac4af0*)
+              echo "Using reference Module.symvers for e787d6ac4af0..."
+              cp "$GITHUB_WORKSPACE/drivers/usb-f-hid-fido2/f_hid_fix/Module.symvers" out/Module.symvers
+              cp "$GITHUB_WORKSPACE/drivers/usb-f-hid-fido2/f_hid_fix/Module.symvers" Module.symvers
+              ;;
+            *)
+              echo "Building vmlinux & Module.symvers for target commit $COMMIT so KMI CRCs match..."
+              make -j$(nproc) LLVM=1 LLVM_IAS=1 ARCH=arm64 O=out vmlinux modules
+              ;;
+          esac
+
+      - name: Save Kernel & Clang Cache
+        if: steps.cache-kernel.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ks
+            clang
+          key: gki-kernel-${{ github.event.inputs.kcommit }}-${{ github.event.inputs.clang_ver }}-${{ github.event.inputs.lto }}-${{ github.event.inputs.btf }}-usbip
+
+      - name: Build USB/IP modules (usbip-core & vhci-hcd)
+        run: |
+          export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
+          make -j$(nproc) -C "$GITHUB_WORKSPACE/ks/out" \
+            M="$GITHUB_WORKSPACE/ks/drivers/usb/usbip" \
+            ARCH=arm64 \
+            LLVM=1 LLVM_IAS=1 \
+            modules
+
+          mkdir -p out/modules
+          cp -v "$GITHUB_WORKSPACE/ks/drivers/usb/usbip/usbip-core.ko" out/modules/
+          cp -v "$GITHUB_WORKSPACE/ks/drivers/usb/usbip/vhci-hcd.ko" out/modules/
+          for m in out/modules/*.ko; do
+            echo "=== $m ==="
+            modinfo "$m" | grep -E "filename|vermagic|depends" || true
+          done
+
+      - name: Upload USB/IP modules artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: usbip-modules-${{ steps.info.outputs.short }}
+          path: out/modules/*.ko
