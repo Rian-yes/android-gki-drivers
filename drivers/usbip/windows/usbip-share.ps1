@@ -175,9 +175,18 @@ done
     Invoke-AndroidRoot $cmd
 
     if ($busid) {
+        Start-Sleep -Seconds 2
         Write-Host "Unbinding $busid on Windows..." -ForegroundColor Yellow
         & $UsbipdExe unbind --busid $busid
         Start-Sleep -Seconds 2
+        $stuck = Get-PnpDevice -FriendlyName "USBIP Shared Device" -ErrorAction SilentlyContinue
+        foreach ($dev in $stuck) {
+            Write-Host "Resetting stuck USBIP Shared Device ($($dev.InstanceId))..." -ForegroundColor Yellow
+            pnputil /remove-device "$($dev.InstanceId)" | Out-Null
+            Start-Sleep -Seconds 1
+            pnputil /scan-devices | Out-Null
+            Start-Sleep -Seconds 2
+        }
     }
 
     $offlineDisks = Get-Disk | Where-Object { $_.BusType -eq 'USB' -and $_.IsOffline }
