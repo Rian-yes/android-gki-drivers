@@ -5,6 +5,7 @@
     Manages usbipd-win on Windows (list, offline USB disk, bind --force, unbind, online disk)
     and the Android GKI USB/IP client over SSH (attach, detach, mount/unmount under /sdcard/USB_Drives/).
 #>
+#Requires -RunAsAdministrator
 param(
     [string]$PhoneIP = "",
     [int]$SshPort = 0,
