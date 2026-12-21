@@ -63,11 +63,12 @@
   </div>
 
   <div class="card">
-    <h2>Storage Quick Mount (Optional)</h2>
-    <div class="sub" style="margin-bottom:8px;">Mounts to <code>/sdcard/USB_Drives/&lt;Drive_Label&gt;</code> (visible to all Android apps).</div>
-    <div class="row">
-      <input id="blkInput" type="text" value="/dev/block/sdg1" placeholder="/dev/block/sdg1">
-      <button onclick="mountBlk()">Mount</button>
+    <h2>Storage Quick Mount</h2>
+    <div class="sub" style="margin-bottom:8px;">Mounts attached USB/IP drives to <code>/sdcard/USB_Drives/&lt;Label&gt;</code> (visible to all Android apps).</div>
+    <div id="usbipDrivesList"><div class="sub" style="margin:0;">Scanning...</div></div>
+    <div class="row" style="margin-top:10px;">
+      <input id="blkInput" type="text" placeholder="Manual block dev (e.g. /dev/block/sdf1)">
+      <button onclick="mountManual()">Mount</button>
       <button class="danger" onclick="umountBlk()">Unmount All</button>
     </div>
     <label class="chk"><input id="roChk" type="checkbox" checked> Read-only (<code>-o ro</code>, safest over Wi-Fi)</label>
@@ -116,16 +117,50 @@ async function refreshAll() {
     'echo "---PORTS---"; ' +
     '[ -n "$BIN" ] && "$BIN" port 2>&1 || echo "usbip binary not found"; ' +
     'echo "---HOST---"; ' +
-    'cat ' + CONF + ' 2>/dev/null || true'
+    'cat ' + CONF + ' 2>/dev/null || true; ' +
+    'echo "---DRIVES---"; ' +
+    'for p in $(find /sys/devices/platform/vhci_hcd* -maxdepth 10 -path "*/block/sd*/sd*[0-9]" 2>/dev/null | sort); do ' +
+    '  dev="/dev/block/${p##*/}"; ' +
+    '  [ -b "$dev" ] || continue; ' +
+    '  info=$(blkid "$dev" 2>/dev/null | tr "\\n" " "); ' +
+    '  mnt=$(grep -F "$dev " /proc/mounts 2>/dev/null | head -n1 | cut -d" " -f2); ' +
+    '  echo "$dev|$mnt|$info"; ' +
+    'done'
   );
   const parts = r.stdout.split("---PORTS---");
   const lsOut = (parts[0] || "").trim();
-  const rest = (parts[1] || "").split("---HOST---");
-  const portOut = (rest[0] || "").trim();
-  const savedHost = (rest[1] || "").trim();
+  const rest1 = (parts[1] || "").split("---HOST---");
+  const portOut = (rest1[0] || "").trim();
+  const rest2 = (rest1[1] || "").split("---DRIVES---");
+  const savedHost = (rest2[0] || "").trim();
+  const drivesOut = (rest2[1] || "").trim();
 
   if (savedHost && !document.getElementById("hostInput").value) {
     document.getElementById("hostInput").value = savedHost;
+  }
+
+  const drivesEl = document.getElementById("usbipDrivesList");
+  const driveLines = drivesOut ? drivesOut.split("\n").filter(Boolean) : [];
+  if (driveLines.length === 0) {
+    drivesEl.innerHTML = '<div class="sub" style="margin:0;">No USB/IP storage partitions attached.</div>';
+  } else {
+    drivesEl.innerHTML = driveLines.map(line => {
+      const [dev, mnt, info] = line.split("|");
+      const lblM = (info || "").match(/LABEL="([^"]*)"/);
+      const typeM = (info || "").match(/TYPE="([^"]*)"/);
+      const label = lblM ? lblM[1] : dev.split("/").pop();
+      const fstype = typeM ? typeM[1] : "exfat";
+      if (mnt) {
+        return `<div class="dev-item">
+          <div class="dev-info"><b>${label}</b> (${dev}, ${fstype})<br><span style="color:#4ade80">Mounted: ${mnt.replace("/data/media/0", "/sdcard")}</span></div>
+          <button class="danger" onclick="umountOne('${mnt}')">Unmount</button>
+        </div>`;
+      }
+      return `<div class="dev-item">
+        <div class="dev-info"><b>${label}</b> (${dev}, ${fstype})<br><span style="color:var(--muted)">Not mounted</span></div>
+        <button class="primary" onclick="mountBlk('${dev}', '${fstype}')">Mount</button>
+      </div>`;
+    }).join("");
   }
 
   const modPill = document.getElementById("modPill");
@@ -219,8 +254,9 @@ async function detachPort(p) {
   setTimeout(refreshAll, 600);
 }
 
-async function mountBlk() {
-  const blk = document.getElementById("blkInput").value.trim();
+async function mountBlk(blk, fstype) {
+  if (!blk) { log("Enter a block device."); return; }
+  const fs = fstype || "exfat";
   const ro = document.getElementById("roChk").checked ? "ro," : "";
   const opts = ro + "uid=1023,gid=1023,fmask=0000,dmask=0000";
   const r = await ksuExec(
@@ -232,10 +268,21 @@ async function mountBlk() {
     'NAME=$(printf %s "$NAME" | tr -cd "A-Za-z0-9._ -"); ' +
     '[ -z "$NAME" ] && NAME=$(basename "$BLK"); ' +
     'TGT="' + MNT_ROOT + '/$NAME"; ' +
-    'mkdir -p "$TGT" && mount -t exfat -o ' + opts + ' "$BLK" "$TGT" 2>&1 && ' +
+    'mkdir -p "$TGT" && mount -t ' + shQuote(fs) + ' -o ' + opts + ' "$BLK" "$TGT" 2>&1 && ' +
     'echo "Mounted at /sdcard/USB_Drives/$NAME" && ls -la "/sdcard/USB_Drives/$NAME" | head -n 15'
   );
   log(r.stdout + r.stderr);
+  setTimeout(refreshAll, 400);
+}
+
+function mountManual() {
+  mountBlk(document.getElementById("blkInput").value.trim(), "");
+}
+
+async function umountOne(path) {
+  const r = await ksuExec('umount ' + shQuote(path) + ' 2>&1 && rmdir ' + shQuote(path) + ' 2>/dev/null || true; echo "Unmounted ' + path + '"');
+  log(r.stdout + r.stderr);
+  setTimeout(refreshAll, 400);
 }
 
 async function umountBlk() {
@@ -244,6 +291,7 @@ async function umountBlk() {
     'echo "Unmounted ' + MNT_ROOT + '/*"'
   );
   log(r.stdout + r.stderr);
+  setTimeout(refreshAll, 400);
 }
 
 refreshAll();
