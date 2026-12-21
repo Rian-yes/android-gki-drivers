@@ -244,7 +244,7 @@ jobs:
           SHORT="${{ steps.info.outputs.short }}"
           PKG="pkg"
           rm -rf "$PKG"
-          mkdir -p "$PKG/modules" "$PKG/bin" "$PKG/system/bin" "$PKG/META-INF/com/google/android"
+          mkdir -p "$PKG/modules" "$PKG/bin" "$PKG/system/bin" "$PKG/webroot" "$PKG/META-INF/com/google/android"
 
           cp out/modules/*.ko "$PKG/modules/"
           cp out/modules/usbip "$PKG/bin/usbip"
@@ -265,8 +265,9 @@ jobs:
           cp drivers/usbip/packaging/action.sh "$PKG/action.sh"
           cp drivers/usbip/packaging/uninstall.sh "$PKG/uninstall.sh"
           cp drivers/usbip/packaging/sepolicy.rule "$PKG/sepolicy.rule"
+          cp drivers/usbip/packaging/webroot/index.html "$PKG/webroot/index.html"
           chmod 755 "$PKG/customize.sh" "$PKG/post-fs-data.sh" "$PKG/service.sh" "$PKG/action.sh" "$PKG/uninstall.sh" "$PKG/bin/usbip" "$PKG/system/bin/usbip"
-          chmod 644 "$PKG/sepolicy.rule"
+          chmod 644 "$PKG/sepolicy.rule" "$PKG/webroot/index.html"
 
           cat > "$PKG/META-INF/com/google/android/update-binary" <<'UB'
           #!/sbin/sh

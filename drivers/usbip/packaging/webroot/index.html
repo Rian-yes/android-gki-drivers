@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>GKI USB/IP Client</title>
+<style>
+  :root { --bg:#0f1117; --card:#181c26; --border:#2a3142; --text:#e6edf3; --muted:#8b949e; --accent:#3b82f6; --ok:#22c55e; --warn:#f59e0b; --err:#ef4444; }
+  * { box-sizing:border-box; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+  body { margin:0; padding:16px; background:var(--bg); color:var(--text); }
+  h1 { font-size:1.25rem; margin:0 0 4px; }
+  .sub { color:var(--muted); font-size:0.85rem; margin-bottom:14px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:14px; margin-bottom:14px; }
+  .card h2 { font-size:0.95rem; margin:0 0 10px; color:#cbd5e1; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .pill { display:inline-block; padding:4px 10px; border-radius:999px; font-size:0.78rem; font-weight:600; background:#232938; }
+  .pill.ok { background:rgba(34,197,94,.18); color:#4ade80; }
+  .pill.warn { background:rgba(245,158,11,.18); color:#fbbf24; }
+  .pill.err { background:rgba(239,68,68,.18); color:#f87171; }
+  input[type=text] { font-family:monospace; font-size:0.95rem; padding:9px 11px; background:#0b0e14; border:1px solid var(--border); border-radius:10px; color:var(--text); flex:1; min-width:140px; }
+  button { border:1px solid var(--border); background:#222836; color:var(--text); padding:9px 13px; border-radius:10px; font-size:0.86rem; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button.danger { background:rgba(239,68,68,.18); border-color:var(--err); color:#fca5a5; }
+  .dev-item { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:10px; background:#0b0e14; border:1px solid var(--border); border-radius:10px; margin-top:8px; }
+  .dev-info { font-size:0.84rem; }
+  .dev-info b { font-family:monospace; color:#93c5fd; }
+  pre { background:#0b0e14; border:1px solid var(--border); border-radius:10px; padding:10px; font-size:0.78rem; overflow-x:auto; white-space:pre-wrap; margin:8px 0 0; color:#cbd5e1; }
+  label.chk { display:flex; align-items:center; gap:6px; font-size:0.84rem; color:var(--muted); margin-top:8px; }
+</style>
+</head>
+<body>
+  <h1>GKI USB/IP Client</h1>
+  <div class="sub">Connect Windows USB devices (<code>usbipd-win</code>) to Android</div>
+
+  <div class="card">
+    <h2>Kernel &amp; Module Status</h2>
+    <div class="row" style="margin-bottom:10px;">
+      <span id="modPill" class="pill">Checking...</span>
+      <span id="portPill" class="pill">Ports: ?</span>
+    </div>
+    <div class="row">
+      <button onclick="refreshAll()">Refresh</button>
+      <button onclick="loadModules()">Load .ko Modules</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Windows USB/IP Server</h2>
+    <div class="row">
+      <input id="hostInput" type="text" placeholder="192.168.1.6 (or host:3240)">
+      <button class="primary" onclick="scanRemote()">List Devices</button>
+    </div>
+    <div id="remoteList"></div>
+    <div class="row" style="margin-top:10px;">
+      <input id="busidInput" type="text" placeholder="Manual busid (e.g. 1-4)">
+      <button onclick="attachManual()">Attach Manual</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Active Attached Ports</h2>
+    <div id="activePorts"><div class="sub" style="margin:0;">Loading...</div></div>
+  </div>
+
+  <div class="card">
+    <h2>Storage Quick Mount (Optional)</h2>
+    <div class="sub" style="margin-bottom:8px;">Use if <code>vold</code> did not auto-mount an attached drive (e.g. ephemeral root).</div>
+    <div class="row">
+      <input id="blkInput" type="text" value="/dev/block/sdf1" placeholder="/dev/block/sdf1">
+      <button onclick="mountBlk()">Mount</button>
+      <button class="danger" onclick="umountBlk()">Unmount</button>
+    </div>
+    <label class="chk"><input id="roChk" type="checkbox" checked> Read-only (<code>-o ro</code>, safest over Wi-Fi)</label>
+  </div>
+
+  <div class="card">
+    <h2>Output Log</h2>
+    <pre id="logOut">Ready.</pre>
+  </div>
+
+<script>
+const CONF = "/data/local/tmp/usbip_host.conf";
+const MNT = "/data/local/tmp/mnt_usb";
+
+function ksuExec(cmd) {
+  return new Promise((resolve) => {
+    if (typeof ksu !== "undefined" && typeof ksu.exec === "function") {
+      const cb = "cb_" + Math.random().toString(36).slice(2);
+      window[cb] = (code, stdout, stderr) => {
+        delete window[cb];
+        resolve({ code, stdout: stdout || "", stderr: stderr || "" });
+      };
+      ksu.exec(cmd, "{}", cb);
+    } else {
+      resolve({ code: 1, stdout: "", stderr: "KernelSU WebUI API (ksu.exec) not available" });
+    }
+  });
+}
+
+function log(msg) {
+  document.getElementById("logOut").textContent = msg;
+}
+
+function findBinCmd() {
+  return 'BIN=$(command -v usbip || ls /data/adb/modules/gki_usbip_*/bin/usbip /data/vendor/fw/usbip 2>/dev/null | head -n1)';
+}
+
+function shQuote(s) {
+  return "'" + String(s).replace(/'/g, "'\\''") + "'";
+}
+
+async function refreshAll() {
+  const r = await ksuExec(
+    findBinCmd() + '; ' +
+    'lsmod | grep -E "usbip_core|vhci_hcd" || true; ' +
+    'echo "---PORTS---"; ' +
+    '[ -n "$BIN" ] && "$BIN" port 2>&1 || echo "usbip binary not found"; ' +
+    'echo "---HOST---"; ' +
+    'cat ' + CONF + ' 2>/dev/null || true'
+  );
+  const parts = r.stdout.split("---PORTS---");
+  const lsOut = (parts[0] || "").trim();
+  const rest = (parts[1] || "").split("---HOST---");
+  const portOut = (rest[0] || "").trim();
+  const savedHost = (rest[1] || "").trim();
+
+  if (savedHost && !document.getElementById("hostInput").value) {
+    document.getElementById("hostInput").value = savedHost;
+  }
+
+  const modPill = document.getElementById("modPill");
+  if (lsOut.includes("vhci_hcd")) {
+    modPill.textContent = "vhci_hcd loaded";
+    modPill.className = "pill ok";
+  } else {
+    modPill.textContent = "vhci_hcd NOT loaded";
+    modPill.className = "pill err";
+  }
+
+  const portEl = document.getElementById("activePorts");
+  const portPill = document.getElementById("portPill");
+  const lines = portOut.split("\n").filter(l => l.startsWith("Port "));
+  if (lines.length === 0) {
+    portPill.textContent = "0 attached";
+    portPill.className = "pill";
+    portEl.innerHTML = '<div class="sub" style="margin:0;">' + (portOut || "No active devices") + '</div>';
+  } else {
+    portPill.textContent = lines.length + " attached";
+    portPill.className = "pill ok";
+    portEl.innerHTML = lines.map(l => {
+      const m = l.match(/^Port\s+(\d+)/);
+      const p = m ? parseInt(m[1], 10) : 0;
+      return `<div class="dev-item"><div class="dev-info">${l}</div><button class="danger" onclick="detachPort(${p})">Detach</button></div>`;
+    }).join("");
+  }
+}
+
+async function loadModules() {
+  const r = await ksuExec(
+    'MOD=$(ls -d /data/adb/modules/gki_usbip_* 2>/dev/null | head -n1); ' +
+    'insmod "$MOD/modules/usbip-core.ko" 2>&1 || insmod /data/vendor/fw/usbip-core.ko 2>&1 || true; ' +
+    'insmod "$MOD/modules/vhci-hcd.ko" 2>&1 || insmod /data/vendor/fw/vhci-hcd.ko 2>&1 || true; ' +
+    'lsmod | grep -E "usbip_core|vhci_hcd"'
+  );
+  log(r.stdout + r.stderr);
+  refreshAll();
+}
+
+async function scanRemote() {
+  const host = document.getElementById("hostInput").value.trim();
+  if (!host) { log("Enter Windows IP first."); return; }
+  await ksuExec('printf %s ' + shQuote(host) + ' > ' + CONF);
+  log("Querying " + host + "...");
+  const r = await ksuExec(findBinCmd() + '; "$BIN" list -r ' + shQuote(host) + ' 2>&1');
+  const out = (r.stdout + r.stderr).trim();
+  log(out);
+
+  const listEl = document.getElementById("remoteList");
+  const devs = [];
+  for (const line of out.split("\n")) {
+    const m = line.match(/busid\s+(\S+)\s+\(([^)]+)\)\s*-\s*(.+)$/);
+    if (m) devs.push({ busid: m[1], vidpid: m[2], speed: m[3] });
+  }
+  if (devs.length === 0) {
+    listEl.innerHTML = "";
+    return;
+  }
+  listEl.innerHTML = devs.map(d =>
+    `<div class="dev-item">
+      <div class="dev-info"><b>${d.busid}</b> (${d.vidpid})<br><span style="color:var(--muted)">${d.speed}</span></div>
+      <button class="primary" onclick="attachBus('${d.busid}')">Attach</button>
+    </div>`
+  ).join("");
+}
+
+async function attachBus(busid) {
+  const host = document.getElementById("hostInput").value.trim();
+  if (!host || !busid) { log("Host and busid required."); return; }
+  await ksuExec('printf %s ' + shQuote(host) + ' > ' + CONF);
+  log("Attaching " + busid + " from " + host + "...");
+  const r = await ksuExec(findBinCmd() + '; "$BIN" attach -r ' + shQuote(host) + ' -b ' + shQuote(busid) + ' 2>&1');
+  log(r.stdout + r.stderr);
+  setTimeout(refreshAll, 1200);
+}
+
+function attachManual() {
+  const busid = document.getElementById("busidInput").value.trim();
+  attachBus(busid);
+}
+
+async function detachPort(p) {
+  log("Detaching port " + p + "...");
+  const r = await ksuExec(findBinCmd() + '; "$BIN" detach -p ' + p + ' 2>&1');
+  log(r.stdout + r.stderr);
+  setTimeout(refreshAll, 600);
+}
+
+async function mountBlk() {
+  const blk = document.getElementById("blkInput").value.trim();
+  const ro = document.getElementById("roChk").checked ? "-o ro " : "";
+  const r = await ksuExec('mkdir -p ' + MNT + ' && mount -t exfat ' + ro + shQuote(blk) + ' ' + MNT + ' 2>&1 && ls -la ' + MNT + ' | head -n 15');
+  log(r.stdout + r.stderr);
+}
+
+async function umountBlk() {
+  const r = await ksuExec('umount ' + MNT + ' 2>&1 && echo "Unmounted ' + MNT + '"');
+  log(r.stdout + r.stderr);
+}
+
+refreshAll();
+</script>
+</body>
+</html>
