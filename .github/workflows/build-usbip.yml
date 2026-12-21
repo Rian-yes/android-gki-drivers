@@ -139,6 +139,7 @@ jobs:
           LTO: ${{ github.event.inputs.lto }}
         run: |
           export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
+          make ARCH=arm64 mrproper
           make LLVM=1 LLVM_IAS=1 ARCH=arm64 O=out gki_defconfig
 
           if [ "$BTF" != "y" ]; then
