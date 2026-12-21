@@ -38,9 +38,18 @@ $UsbipdExe = if (Get-Command usbipd -ErrorAction SilentlyContinue) {
 }
 
 if (-not $WindowsIP) {
-    $WindowsIP = (Get-NetIPAddress -AddressFamily IPv4 |
-        Where-Object { $_.IPAddress -notlike "127.*" -and $_.IPAddress -notlike "169.254.*" -and $_.PrefixOrigin -ne "WellKnown" } |
-        Select-Object -First 1 -ExpandProperty IPAddress)
+    $phonePrefix = ($PhoneIP -split '\.')[0..2] -join '.'
+    $candidates = Get-NetIPAddress -AddressFamily IPv4 |
+        Where-Object {
+            $_.IPAddress -notlike "127.*" -and
+            $_.IPAddress -notlike "169.254.*" -and
+            $_.PrefixOrigin -ne "WellKnown" -and
+            $_.InterfaceAlias -notmatch "vEthernet|WSL|Hyper-V|Loopback|Virtual"
+        }
+    $WindowsIP = ($candidates | Where-Object { $_.IPAddress -like "$phonePrefix.*" } | Select-Object -First 1 -ExpandProperty IPAddress)
+    if (-not $WindowsIP) {
+        $WindowsIP = ($candidates | Select-Object -First 1 -ExpandProperty IPAddress)
+    }
 }
 
 function Invoke-AndroidRoot {
