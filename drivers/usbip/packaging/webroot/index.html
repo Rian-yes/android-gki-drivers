@@ -123,7 +123,7 @@ async function refreshAll() {
     '  dev="/dev/block/${p##*/}"; ' +
     '  [ -b "$dev" ] || continue; ' +
     '  info=$(blkid "$dev" 2>/dev/null | tr "\\n" " "); ' +
-    '  mnt=$(grep -F "$dev " /proc/mounts 2>/dev/null | head -n1 | cut -d" " -f2); ' +
+    '  mnt=$(grep -F "$dev " /proc/mounts 2>/dev/null | head -n1 | cut -d" " -f2 | sed "s/\\\\040/ /g"); ' +
     '  echo "$dev|$mnt|$info"; ' +
     'done'
   );
@@ -269,7 +269,7 @@ async function mountBlk(blk, fstype) {
     '[ -z "$NAME" ] && NAME=$(basename "$BLK"); ' +
     'TGT="' + MNT_ROOT + '/$NAME"; ' +
     'mkdir -p "$TGT" && mount -t ' + shQuote(fs) + ' -o ' + opts + ' "$BLK" "$TGT" 2>&1 && ' +
-    'echo "Mounted at /sdcard/USB_Drives/$NAME" && ls -la "/sdcard/USB_Drives/$NAME" | head -n 15'
+    'echo "Mounted at /sdcard/USB_Drives/$NAME"'
   );
   log(r.stdout + r.stderr);
   setTimeout(refreshAll, 400);
