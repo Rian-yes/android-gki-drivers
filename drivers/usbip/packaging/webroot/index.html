@@ -122,7 +122,7 @@ async function refreshAll() {
     'find /sys/devices/platform/vhci_hcd* -maxdepth 10 -path "*/block/sd*/sd*[0-9]" 2>/dev/null | sort | ' +
     'xargs -n1 /system/bin/sh -c \'dev=/dev/block/${1##*/}; [ -b "$dev" ] || exit 0; ' +
     'info=$(blkid "$dev" 2>/dev/null | tr "\\n" " "); ' +
-    'mnt=$(nsenter -t 1 -m -- grep -F "$dev ' + MNT_ROOT + '/" /proc/mounts 2>/dev/null | head -n1 | cut -d" " -f2 | awk "{gsub(/\\\\040/,\\" \\"); print}"); ' +
+    'mnt=$(nsenter --mount=/proc/1/ns/mnt -- grep -F "$dev ' + MNT_ROOT + '/" /proc/mounts 2>/dev/null | head -n1 | cut -d" " -f2 | awk "{gsub(/\\\\040/,\\" \\"); print}"); ' +
     'echo "$dev|$mnt|$info"\' _'
   );
   const parts = r.stdout.split("---PORTS---");
@@ -247,7 +247,7 @@ async function detachPort(p) {
   log("Unmounting storage & detaching port " + p + "...");
   const r = await ksuExec(
     findBinCmd() + '; ' +
-    'find ' + MNT_ROOT + ' -mindepth 1 -maxdepth 1 -type d -exec nsenter -t 1 -m -- /system/bin/sh -c \'umount "$1" 2>/dev/null || umount -l "$1" 2>/dev/null || true; rmdir "$1" 2>/dev/null || true\' _ {} \\; 2>/dev/null || true; ' +
+    'find ' + MNT_ROOT + ' -mindepth 1 -maxdepth 1 -type d -exec nsenter --mount=/proc/1/ns/mnt -- /system/bin/sh -c \'umount "$1" 2>/dev/null || umount -l "$1" 2>/dev/null || true; rmdir "$1" 2>/dev/null || true\' _ {} \\; 2>/dev/null || true; ' +
     '"$BIN" detach -p ' + p + ' 2>&1'
   );
   log(r.stdout + r.stderr);
@@ -261,7 +261,7 @@ async function mountBlk(blk, fstype) {
   const opts = ro + "uid=1023,gid=1023,fmask=0000,dmask=0000";
   const r = await ksuExec(
     'BLK=' + shQuote(blk) + '; ' +
-    'if nsenter -t 1 -m -- grep -qF "$BLK " /proc/mounts 2>/dev/null; then echo "Already mounted: $BLK"; exit 0; fi; ' +
+    'if nsenter --mount=/proc/1/ns/mnt -- grep -qF "$BLK " /proc/mounts 2>/dev/null; then echo "Already mounted: $BLK"; exit 0; fi; ' +
     'INFO=$(blkid "$BLK" 2>/dev/null); ' +
     'NAME=$(printf %s "$INFO" | sed -n \'s/.*LABEL="\\([^"]*\\)".*/\\1/p\'); ' +
     '[ -z "$NAME" ] && NAME=$(printf %s "$INFO" | sed -n \'s/.*UUID="\\([^"]*\\)".*/\\1/p\'); ' +
@@ -269,7 +269,7 @@ async function mountBlk(blk, fstype) {
     'NAME=$(printf %s "$NAME" | tr -cd "A-Za-z0-9._ -"); ' +
     '[ -z "$NAME" ] && NAME=$(basename "$BLK"); ' +
     'TGT="' + MNT_ROOT + '/$NAME"; ' +
-    'nsenter -t 1 -m -- /system/bin/sh -c \'mkdir -p "$1" && mount -t "$2" -o "$3" "$4" "$1"\' _ "$TGT" ' + shQuote(fs) + ' ' + shQuote(opts) + ' "$BLK" 2>&1 && ' +
+    'nsenter --mount=/proc/1/ns/mnt -- /system/bin/sh -c \'mkdir -p "$1" && mount -t "$2" -o "$3" "$4" "$1"\' _ "$TGT" ' + shQuote(fs) + ' ' + shQuote(opts) + ' "$BLK" 2>&1 && ' +
     'echo "Mounted at /sdcard/USB_Drives/$NAME"'
   );
   log(r.stdout + r.stderr);
@@ -281,14 +281,14 @@ function mountManual() {
 }
 
 async function umountOne(path) {
-  const r = await ksuExec('nsenter -t 1 -m -- /system/bin/sh -c \'umount "$1" 2>/dev/null || umount -l "$1" 2>&1; rmdir "$1" 2>/dev/null || true\' _ ' + shQuote(path) + '; echo "Unmounted"');
+  const r = await ksuExec('nsenter --mount=/proc/1/ns/mnt -- /system/bin/sh -c \'umount "$1" 2>/dev/null || umount -l "$1" 2>&1; rmdir "$1" 2>/dev/null || true\' _ ' + shQuote(path) + '; echo "Unmounted"');
   log(r.stdout + r.stderr);
   setTimeout(refreshAll, 400);
 }
 
 async function umountBlk() {
   const r = await ksuExec(
-    'find ' + MNT_ROOT + ' -mindepth 1 -maxdepth 1 -type d -exec nsenter -t 1 -m -- /system/bin/sh -c \'umount "$1" 2>/dev/null || umount -l "$1" 2>/dev/null || true; rmdir "$1" 2>/dev/null || true\' _ {} \\; 2>/dev/null || true; ' +
+    'find ' + MNT_ROOT + ' -mindepth 1 -maxdepth 1 -type d -exec nsenter --mount=/proc/1/ns/mnt -- /system/bin/sh -c \'umount "$1" 2>/dev/null || umount -l "$1" 2>/dev/null || true; rmdir "$1" 2>/dev/null || true\' _ {} \\; 2>/dev/null || true; ' +
     'echo "Unmounted ' + MNT_ROOT + '/*"'
   );
   log(r.stdout + r.stderr);
