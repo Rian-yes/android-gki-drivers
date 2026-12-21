@@ -1,0 +1,3 @@
+allow kernel ksu tcp_socket { read write getattr getopt setopt shutdown }
+allow kernel su tcp_socket { read write getattr getopt setopt shutdown }
+allow kernel magisk tcp_socket { read write getattr getopt setopt shutdown }
