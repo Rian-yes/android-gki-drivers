@@ -26,6 +26,10 @@ if [ -f "$KMOD/vhci-hcd.ko" ] && ! lsmod | grep -q "^vhci_hcd "; then
     /system/bin/insmod "$KMOD/vhci-hcd.ko" 2>> "$LOG" || true
 fi
 
+if [ -f "$MODDIR/sepolicy.rule" ] && command -v ksud >/dev/null 2>&1; then
+    ksud sepolicy apply "$MODDIR/sepolicy.rule" 2>> "$LOG" || true
+fi
+
 if lsmod | grep -q "^vhci_hcd "; then
     log "vhci_hcd loaded successfully."
 else
