@@ -114,11 +114,16 @@ function Share-And-Attach {
         }
     }
 
-    Write-Host "Binding $busid with usbipd (--force)..." -ForegroundColor Yellow
-    & $UsbipdExe bind --force --busid $busid
+    Write-Host "Binding $busid with usbipd (auto-restores to Windows on disconnect)..." -ForegroundColor Yellow
+    & $UsbipdExe bind --busid $busid
     if ($LASTEXITCODE -ne 0) {
-        Write-Warning "usbipd bind failed (exit $LASTEXITCODE); skipping Android attach."
-        return
+        $fAns = Read-Host "Normal bind failed. Retry with --force? (y/N)"
+        if ($fAns -ne 'y') { return }
+        & $UsbipdExe bind --force --busid $busid
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "usbipd bind failed (exit $LASTEXITCODE); skipping Android attach."
+            return
+        }
     }
 
     $cmd = @"
