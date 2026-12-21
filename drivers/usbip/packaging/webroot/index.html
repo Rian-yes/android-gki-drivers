@@ -123,7 +123,7 @@ async function refreshAll() {
     '  dev="/dev/block/${p##*/}"; ' +
     '  [ -b "$dev" ] || continue; ' +
     '  info=$(blkid "$dev" 2>/dev/null | tr "\\n" " "); ' +
-    '  mnt=$(grep -F "$dev " /proc/mounts 2>/dev/null | head -n1 | cut -d" " -f2 | sed "s/\\\\040/ /g"); ' +
+    '  mnt=$(grep -F "$dev ' + MNT_ROOT + '/" /proc/mounts 2>/dev/null | head -n1 | cut -d" " -f2 | sed "s/\\\\040/ /g"); ' +
     '  echo "$dev|$mnt|$info"; ' +
     'done'
   );
@@ -235,7 +235,8 @@ async function attachBus(busid) {
   log("Attaching " + busid + " from " + host + "...");
   const r = await ksuExec(findBinCmd() + '; "$BIN" attach -r ' + shQuote(host) + ' -b ' + shQuote(busid) + ' 2>&1');
   log(r.stdout + r.stderr);
-  setTimeout(refreshAll, 1200);
+  setTimeout(refreshAll, 1500);
+  setTimeout(refreshAll, 4000);
 }
 
 function attachManual() {
@@ -247,7 +248,7 @@ async function detachPort(p) {
   log("Unmounting storage & detaching port " + p + "...");
   const r = await ksuExec(
     findBinCmd() + '; ' +
-    'for d in ' + MNT_ROOT + '/*; do [ -d "$d" ] && umount "$d" 2>/dev/null && rmdir "$d" 2>/dev/null || true; done; ' +
+    'for d in ' + MNT_ROOT + '/*; do [ -d "$d" ] && (umount "$d" 2>/dev/null || umount -l "$d" 2>/dev/null || true) && rmdir "$d" 2>/dev/null || true; done; ' +
     '"$BIN" detach -p ' + p + ' 2>&1'
   );
   log(r.stdout + r.stderr);
@@ -261,6 +262,7 @@ async function mountBlk(blk, fstype) {
   const opts = ro + "uid=1023,gid=1023,fmask=0000,dmask=0000";
   const r = await ksuExec(
     'BLK=' + shQuote(blk) + '; ' +
+    'if grep -qF "$BLK " /proc/mounts 2>/dev/null; then echo "Already mounted: $BLK"; exit 0; fi; ' +
     'INFO=$(blkid "$BLK" 2>/dev/null); ' +
     'NAME=$(printf %s "$INFO" | sed -n \'s/.*LABEL="\\([^"]*\\)".*/\\1/p\'); ' +
     '[ -z "$NAME" ] && NAME=$(printf %s "$INFO" | sed -n \'s/.*UUID="\\([^"]*\\)".*/\\1/p\'); ' +
@@ -280,14 +282,14 @@ function mountManual() {
 }
 
 async function umountOne(path) {
-  const r = await ksuExec('umount ' + shQuote(path) + ' 2>&1 && rmdir ' + shQuote(path) + ' 2>/dev/null || true; echo "Unmounted ' + path + '"');
+  const r = await ksuExec('(umount ' + shQuote(path) + ' 2>/dev/null || umount -l ' + shQuote(path) + ' 2>&1) && rmdir ' + shQuote(path) + ' 2>/dev/null || true; echo "Unmounted"');
   log(r.stdout + r.stderr);
   setTimeout(refreshAll, 400);
 }
 
 async function umountBlk() {
   const r = await ksuExec(
-    'for d in ' + MNT_ROOT + '/*; do [ -d "$d" ] && umount "$d" 2>&1 && rmdir "$d" 2>/dev/null || true; done; ' +
+    'for d in ' + MNT_ROOT + '/*; do [ -d "$d" ] && (umount "$d" 2>/dev/null || umount -l "$d" 2>/dev/null || true) && rmdir "$d" 2>/dev/null || true; done; ' +
     'echo "Unmounted ' + MNT_ROOT + '/*"'
   );
   log(r.stdout + r.stderr);
