@@ -259,6 +259,7 @@ async function mountBlk(blk, fstype) {
   const fs = fstype || "exfat";
   const ro = document.getElementById("roChk").checked ? "ro," : "";
   const opts = ro + "uid=1023,gid=1023,fmask=0000,dmask=0000";
+  log("Mounting " + blk + " (large exFAT drives may take ~30s over Wi-Fi)...");
   const r = await ksuExec(
     'BLK=' + shQuote(blk) + '; ' +
     'if nsenter --mount=/proc/1/ns/mnt -- grep -qF "$BLK " /proc/mounts 2>/dev/null; then echo "Already mounted: $BLK"; exit 0; fi; ' +
@@ -269,11 +270,17 @@ async function mountBlk(blk, fstype) {
     'NAME=$(printf %s "$NAME" | tr -cd "A-Za-z0-9._ -"); ' +
     '[ -z "$NAME" ] && NAME=$(basename "$BLK"); ' +
     'TGT="' + MNT_ROOT + '/$NAME"; ' +
-    'nsenter --mount=/proc/1/ns/mnt -- /system/bin/sh -c \'mkdir -p "$1" && mount -t "$2" -o "$3" "$4" "$1"\' _ "$TGT" ' + shQuote(fs) + ' ' + shQuote(opts) + ' "$BLK" 2>&1 && ' +
-    'echo "Mounted at /sdcard/USB_Drives/$NAME"'
+    'nohup nsenter --mount=/proc/1/ns/mnt -- /system/bin/sh -c \'mkdir -p "$1" && mount -t "$2" -o "$3" "$4" "$1"\' _ "$TGT" ' + shQuote(fs) + ' ' + shQuote(opts) + ' "$BLK" >/data/local/tmp/usbip_mount.log 2>&1 & ' +
+    'echo "Mounting in background to /sdcard/USB_Drives/$NAME..."'
   );
   log(r.stdout + r.stderr);
-  setTimeout(refreshAll, 400);
+  let tries = 0;
+  const t = setInterval(async () => {
+    tries++;
+    await refreshAll();
+    const out = document.getElementById("usbipDrivesList").innerText || "";
+    if (out.includes("Mounted:") || tries >= 25) clearInterval(t);
+  }, 2000);
 }
 
 function mountManual() {
