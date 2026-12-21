@@ -213,7 +213,6 @@ async function detachPort(p) {
   const r = await ksuExec(
     findBinCmd() + '; ' +
     'for d in ' + MNT_ROOT + '/*; do [ -d "$d" ] && umount "$d" 2>/dev/null && rmdir "$d" 2>/dev/null || true; done; ' +
-    'for v in $(sm list-volumes public 2>/dev/null | awk \'{print $1}\'); do sm unmount "$v" 2>/dev/null || true; done; ' +
     '"$BIN" detach -p ' + p + ' 2>&1'
   );
   log(r.stdout + r.stderr);
