@@ -41,6 +41,7 @@
     <div class="row">
       <button onclick="refreshAll()">Refresh</button>
       <button onclick="loadModules()">Load .ko Modules</button>
+      <button class="danger" onclick="softRebootVold()">Soft Reboot + Reload vold</button>
     </div>
   </div>
 
@@ -225,6 +226,14 @@ async function mountBlk() {
 async function umountBlk() {
   const r = await ksuExec('umount ' + MNT + ' 2>&1 && echo "Unmounted ' + MNT + '"');
   log(r.stdout + r.stderr);
+}
+
+async function softRebootVold() {
+  log("Stopping Zygote, reloading vold with fstab overlay, and restarting Android UI...");
+  await ksuExec(
+    'MOD=$(ls -d /data/adb/modules/gki_usbip_* 2>/dev/null | head -n1); ' +
+    'nohup /system/bin/sh "$MOD/soft-reboot-vold.sh" >/dev/null 2>&1 &'
+  );
 }
 
 refreshAll();
