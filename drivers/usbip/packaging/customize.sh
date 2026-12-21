@@ -21,7 +21,7 @@ done
 
 ui_print "- Setting permissions..."
 set_perm_recursive "$MODPATH" 0 0 0755 0644
-for f in "$MODPATH/service.sh" "$MODPATH/action.sh" "$MODPATH/uninstall.sh" \
+for f in "$MODPATH/post-fs-data.sh" "$MODPATH/service.sh" "$MODPATH/action.sh" "$MODPATH/uninstall.sh" \
          "$MODPATH/bin/usbip" "$MODPATH/system/bin/usbip"; do
     [ -f "$f" ] && set_perm "$f" 0 0 0755
 done
