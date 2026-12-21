@@ -167,34 +167,36 @@ echo "Mounted at /sdcard/USB_Drives/`$NAME" && ls -la "/sdcard/USB_Drives/`$NAME
 
 function Detach-And-Restore {
     Show-AndroidStatus
-    $port = Read-Host "Enter vhci port to detach (default 0)"
+    $port = (Read-Host "Enter vhci port to detach (default 0)").Trim()
     if (-not $port) { $port = "0" }
-    $busid = Read-Host "Enter Windows BUSID to unbind (e.g. 1-4, or leave blank to skip)"
+    $busid = (Read-Host "Enter Windows BUSID to unbind (e.g. 1-14, or leave blank to unbind ALL)").Trim()
 
     Write-Host "Unmounting /sdcard/USB_Drives/* and detaching port $port on Android..." -ForegroundColor Yellow
     $cmd = @"
 $(Get-AndroidUsbipCmd)
-for d in /data/media/0/USB_Drives/*; do
-    [ -d "`$d" ] && umount "`$d" 2>/dev/null && rmdir "`$d" 2>/dev/null || true
-done
+find /data/media/0/USB_Drives -mindepth 1 -maxdepth 1 -type d -exec nsenter --mount=/proc/1/ns/mnt -- /system/bin/sh -c 'umount "`$1" 2>/dev/null || umount -l "`$1" 2>/dev/null || true; rmdir "`$1" 2>/dev/null || true' _ {} \; 2>/dev/null || true
 "`$BIN" detach -p $port 2>/dev/null || true
 "`$BIN" port
 "@
     Invoke-AndroidRoot $cmd
 
+    Start-Sleep -Seconds 2
     if ($busid) {
-        Start-Sleep -Seconds 2
         Write-Host "Unbinding $busid on Windows..." -ForegroundColor Yellow
         & $UsbipdExe unbind --busid $busid
+    } else {
+        Write-Host "Unbinding all shared devices on Windows..." -ForegroundColor Yellow
+        & $UsbipdExe unbind --all
+    }
+    Start-Sleep -Seconds 2
+
+    $stuck = Get-PnpDevice -FriendlyName "USBIP Shared Device" -ErrorAction SilentlyContinue
+    foreach ($dev in $stuck) {
+        Write-Host "Resetting stuck USBIP Shared Device ($($dev.InstanceId))..." -ForegroundColor Yellow
+        pnputil /remove-device "$($dev.InstanceId)" | Out-Null
+        Start-Sleep -Seconds 1
+        pnputil /scan-devices | Out-Null
         Start-Sleep -Seconds 2
-        $stuck = Get-PnpDevice -FriendlyName "USBIP Shared Device" -ErrorAction SilentlyContinue
-        foreach ($dev in $stuck) {
-            Write-Host "Resetting stuck USBIP Shared Device ($($dev.InstanceId))..." -ForegroundColor Yellow
-            pnputil /remove-device "$($dev.InstanceId)" | Out-Null
-            Start-Sleep -Seconds 1
-            pnputil /scan-devices | Out-Null
-            Start-Sleep -Seconds 2
-        }
     }
 
     $offlineDisks = Get-Disk | Where-Object { $_.BusType -eq 'USB' -and $_.IsOffline }
