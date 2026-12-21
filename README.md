@@ -35,6 +35,7 @@ Because Samsung ships `5.15.153-android13-3-28444519` without a git commit hash 
 | **RTL8723DU USB Wi-Fi (RTW88)** | [`drivers/rtl8723du-wifi/`](drivers/rtl8723du-wifi/) | `rtw_8723du.ko`, `rtw_8723d.ko`, `rtw_8723x.ko`, `rtw_core.ko`, `rtw_usb.ko`, `mac80211.ko`, `cfg80211.ko` | [`.github/workflows/build-rtl8723du-wifi.yml`](.github/workflows/build-rtl8723du-wifi.yml) | [Wi-Fi README](drivers/rtl8723du-wifi/README.md) |
 | **RTL8723DU Wi-Fi + BLE / Bluetooth (Unified)** | [`drivers/rtl8723du-bt/`](drivers/rtl8723du-bt/) | `rtw_8723du.ko`, `rtw_core.ko`, `rtw_usb.ko`, `mac80211.ko`, `btusb.ko`, `btrtl.ko`, `btintel.ko`, `bnep.ko`, `hci_vhci.ko`, `btup` | [`.github/workflows/build-rtl8723du-bt.yml`](.github/workflows/build-rtl8723du-bt.yml) | [Wi-Fi + BT README](drivers/rtl8723du-bt/README.md) |
 | **Hardened USB HID Gadget + FIDO2 Key** | [`drivers/usb-f-hid-fido2/`](drivers/usb-f-hid-fido2/) | `usb_f_hid_fix.ko`, `usb_f_hid.ko`, `fido_key` (static Go daemon), KernelSU WebUI, `verify-fido-support.sh` | [`.github/workflows/build-f-hid.yml`](.github/workflows/build-f-hid.yml) | [FIDO2 Guide](docs/f_hid_hardening_and_fido2_guide.md) & [Module README](drivers/usb-f-hid-fido2/README.md) |
+| **USB/IP Client (Windows → Android)** | [`drivers/usbip/`](drivers/usbip/) | `usbip-core.ko`, `vhci-hcd.ko`, `usbip` (static Go CLI), KernelSU WebUI, `usbip-share.ps1` | [`.github/workflows/build-usbip.yml`](.github/workflows/build-usbip.yml) | [USB/IP README](drivers/usbip/README.md) & [Device Probe](docs/USBIP-DEVICE-PROBE.md) |
 | **Generic GKI Wi-Fi Auto-Builder** | [`drivers/rtl8723du-wifi/scripts/`](drivers/rtl8723du-wifi/scripts/) | `mt76x2u` / `mt76x0u` / `mt7601u` / `rt2800usb` / `ath9k_htc` / `rtl8xxxu` / `rtl88xxau_oot` `.ko` + `mac80211.ko`, `detect.sh` | [`.github/workflows/build-auto.yml`](.github/workflows/build-auto.yml) | [Automation Guide](drivers/rtl8723du-wifi/AUTOMATION.md) |
 | **UMS9230 `mt76` Wi-Fi (Reference)** | [`drivers/rtl8723du-wifi/`](drivers/rtl8723du-wifi/) | `mt76*.ko`, `mac80211.ko`, `cfg80211.ko` | [`.github/workflows/build.yml`](.github/workflows/build.yml) | — |
 
@@ -134,6 +135,8 @@ See [`docs/AGENT-MODULE-BUILDING-GUIDE.md`](docs/AGENT-MODULE-BUILDING-GUIDE.md)
 ## Additional Documentation
 - [`docs/AGENT-MODULE-BUILDING-GUIDE.md`](docs/AGENT-MODULE-BUILDING-GUIDE.md) — End-to-end guide for building & debugging GKI `.ko` modules with coding agents
 - [`docs/f_hid_hardening_and_fido2_guide.md`](docs/f_hid_hardening_and_fido2_guide.md) — Deep dive into `usb_f_hid_fix.ko`, CVE-2026-31606, UDC/HAL watchdog safety, and FIDO2 WebAuthn emulation
+- [`docs/USBIP-DEVICE-PROBE.md`](docs/USBIP-DEVICE-PROBE.md) — Live device probe, KMI symbol checks, and build notes for `usbip-core.ko` + `vhci-hcd.ko`
+- [`docs/USBIP-HOST-ANALYSIS.md`](docs/USBIP-HOST-ANALYSIS.md) — KMI symbol gap analysis for `usbip-host.ko` (`usb_register_device_driver` missing on GKI 5.15)
 - [`docs/SAMSUNG-EXYNOS-CAMERA-ISSUE.md`](docs/SAMSUNG-EXYNOS-CAMERA-ISSUE.md) — Notes on Samsung Exynos USB/camera quirks
 - [`LICENSE`](LICENSE) — Repository license
 
