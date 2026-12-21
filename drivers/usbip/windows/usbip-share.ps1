@@ -96,8 +96,12 @@ function Share-And-Attach {
         Write-Warning "Run PowerShell as Administrator to bind/offline Windows USB devices."
     }
     Show-WindowsDevices
-    $busid = Read-Host "Enter BUSID to share & attach (e.g. 1-4)"
+    $busid = (Read-Host "Enter BUSID to share & attach (e.g. 1-14)").Trim()
     if (-not $busid) { return }
+    if ($busid -notmatch '^\d+-\d+(\.\d+)*$') {
+        Write-Warning "Invalid BUSID '$busid'. Use the BUSID column from usbipd (e.g. 1-4 or 1-14), not the Disk Number."
+        return
+    }
 
     $usbDisks = Get-Disk | Where-Object { $_.BusType -eq 'USB' -and -not $_.IsOffline }
     if ($usbDisks) {
@@ -112,6 +116,10 @@ function Share-And-Attach {
 
     Write-Host "Binding $busid with usbipd (--force)..." -ForegroundColor Yellow
     & $UsbipdExe bind --force --busid $busid
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "usbipd bind failed (exit $LASTEXITCODE); skipping Android attach."
+        return
+    }
 
     $cmd = @"
 $(Get-AndroidUsbipCmd)
