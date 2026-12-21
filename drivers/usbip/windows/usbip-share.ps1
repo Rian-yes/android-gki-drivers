@@ -6,10 +6,26 @@
     and the Android GKI USB/IP client over SSH (attach, detach, mount/unmount under /sdcard/USB_Drives/).
 #>
 param(
-    [string]$PhoneIP = "192.168.1.5",
-    [int]$SshPort = 22,
+    [string]$PhoneIP = "",
+    [int]$SshPort = 0,
     [string]$WindowsIP = ""
 )
+
+$ConfigPath = Join-Path $env:USERPROFILE ".usbip-share.json"
+$Saved = @{}
+if (Test-Path $ConfigPath) {
+    try { $Saved = Get-Content -Raw $ConfigPath | ConvertFrom-Json } catch {}
+}
+
+if (-not $PhoneIP) { $PhoneIP = if ($Saved.PhoneIP) { $Saved.PhoneIP } else { "192.168.1.5" } }
+if ($SshPort -le 0) { $SshPort = if ($Saved.SshPort) { [int]$Saved.SshPort } else { 22 } }
+if (-not $WindowsIP -and $Saved.WindowsIP) { $WindowsIP = $Saved.WindowsIP }
+
+function Save-UsbIpConfig {
+    @{ PhoneIP = $PhoneIP; SshPort = $SshPort; WindowsIP = $WindowsIP } |
+        ConvertTo-Json | Set-Content -Path $ConfigPath -Encoding UTF8
+    Write-Host "Saved settings to $ConfigPath" -ForegroundColor Green
+}
 
 $UsbipdExe = if (Get-Command usbipd -ErrorAction SilentlyContinue) {
     "usbipd"
@@ -185,6 +201,7 @@ while ($true) {
             $p = Read-Host "Phone IP [$PhoneIP]"; if ($p) { $PhoneIP = $p }
             $sp = Read-Host "SSH Port [$SshPort]"; if ($sp) { $SshPort = [int]$sp }
             $w = Read-Host "Windows IP [$WindowsIP]"; if ($w) { $WindowsIP = $w }
+            Save-UsbIpConfig
         }
         "0" { break }
         default { Write-Host "Invalid option." }
