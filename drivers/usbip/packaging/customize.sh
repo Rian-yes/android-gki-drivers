@@ -12,8 +12,8 @@ for f in /vendor/etc/fstab.*; do
     if grep -q "voldmanaged=usb:auto" "$f"; then
         base="${f##*/}"
         cp "$f" "$MODPATH/system/vendor/etc/$base"
-        if ! grep -q "vhci_hcd.0" "$MODPATH/system/vendor/etc/$base"; then
-            printf '\n# USB/IP virtual host controller\n/devices/platform/vhci_hcd.0*                auto    vfat    default    voldmanaged=usb:auto\n' >> "$MODPATH/system/vendor/etc/$base"
+        if ! grep -q "vhci_hcd" "$MODPATH/system/vendor/etc/$base"; then
+            printf '\n# USB/IP virtual host controller\n/devices/platform/vhci_hcd*                  auto    vfat    default    voldmanaged=usb:auto\n' >> "$MODPATH/system/vendor/etc/$base"
             ui_print "  -> Patched $base for vold"
         fi
     fi

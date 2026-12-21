@@ -210,8 +210,13 @@ function attachManual() {
 }
 
 async function detachPort(p) {
-  log("Detaching port " + p + "...");
-  const r = await ksuExec(findBinCmd() + '; "$BIN" detach -p ' + p + ' 2>&1');
+  log("Unmounting storage & detaching port " + p + "...");
+  const r = await ksuExec(
+    findBinCmd() + '; ' +
+    'umount ' + MNT + ' 2>/dev/null || true; ' +
+    'for v in $(sm list-volumes public 2>/dev/null | awk \'{print $1}\'); do sm unmount "$v" 2>/dev/null || true; done; ' +
+    '"$BIN" detach -p ' + p + ' 2>&1'
+  );
   log(r.stdout + r.stderr);
   setTimeout(refreshAll, 600);
 }
