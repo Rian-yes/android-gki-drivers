@@ -18,3 +18,5 @@ out/
 *.zip
 *.log
 rtw88/
+__pycache__/
+*.py[cod]

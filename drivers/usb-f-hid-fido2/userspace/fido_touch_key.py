@@ -18,6 +18,8 @@ import atexit
 import threading
 import glob
 import select
+import socket
+import errno
 from datetime import datetime
 import cbor2
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -194,14 +196,12 @@ def _setprop(key, val):
     os.system(f'/system/bin/setprop {key} {val}')
 
 def _wait_usb_state(target, timeout=5.0):
-    """Poll getprop sys.usb.state until it matches target or timeout."""
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        state = _getprop("sys.usb.state")
-        if state == target:
-            return True
-        time.sleep(0.1)
-    return False
+    """Wait for sys.usb.state to match target using a single shell invocation."""
+    iters = max(1, int(timeout / 0.1))
+    rc = os.system(
+        f'/system/bin/sh -c \'i=0; while [ "$i" -lt {iters} ] && [ "$(getprop sys.usb.state)" != "{target}" ]; do sleep 0.1; i=$((i+1)); done; [ "$(getprop sys.usb.state)" = "{target}" ]\''
+    )
+    return rc == 0
 
 def setup_usb_gadget(force_rebind=False):
     """Ensure kernel module is loaded and ConfigFS gadget function is linked."""
@@ -321,8 +321,9 @@ def teardown_usb_gadget(rm_module=False):
 # ==========================================
 
 class CTAPSession:
-    def __init__(self, fd, auto_touch=False):
-        self.fd = fd
+    def __init__(self, raw_fd, auto_touch=False, wake_write_fd=None):
+        self.raw_fd = raw_fd
+        self.wake_write_fd = wake_write_fd
         self.auto_touch = auto_touch
         self.next_cid = 0x01020304
         self.assigned_cid = b"\x01\x02\x03\x04"
@@ -342,16 +343,21 @@ class CTAPSession:
         self.running = False
         if self.active_keepalive:
             self.active_keepalive.set()
+        if self.wake_write_fd is not None:
+            try:
+                os.write(self.wake_write_fd, b"\x01")
+            except OSError:
+                pass
 
     def _safe_write_pkt(self, pkt):
         """Write a 64-byte HID packet with poll timeout so a stalled host never hangs."""
         if not self.running:
             return False
         try:
-            _, writable, _ = select.select([], [self.fd], [], 0.5)
+            _, writable, _ = select.select([], [self.raw_fd], [], 0.5)
             if not writable or not self.running:
                 return False
-            self.fd.write(pkt)
+            os.write(self.raw_fd, pkt)
             return True
         except Exception:
             return False
@@ -415,25 +421,22 @@ class CTAPSession:
             print(f"  • Account Name:     {user_name}")
         print("═" * 70)
 
+        if self.auto_touch:
+            print("[AUTO-TOUCH] Golden disc touched automatically! User Presence verified.", flush=True)
+            print("═" * 70 + "\n", flush=True)
+            return True
+
         stop_keepalive = threading.Event()
         self.active_keepalive = stop_keepalive
 
         def keepalive_worker():
-            while not stop_keepalive.is_set() and self.running:
+            while self.running and not stop_keepalive.is_set():
                 self.send_keepalive(cid, 0x02)  # 0x02 = STATUS_UPNEEDED
-                time.sleep(0.08)  # FIDO2 spec: keepalive every ≤100ms
+                if stop_keepalive.wait(0.08):  # FIDO2 spec: keepalive every <=100ms; wakes immediately
+                    break
 
         t = threading.Thread(target=keepalive_worker, daemon=True)
         t.start()
-
-        if self.auto_touch:
-            print("[AUTO-TOUCH] Simulating golden disc touch...", flush=True)
-            time.sleep(0.05)
-            stop_keepalive.set()
-            t.join(timeout=1.0)
-            print(" [✓] Golden disc touched automatically! User Presence verified.", flush=True)
-            print("═" * 70 + "\n", flush=True)
-            return True
 
         # Interactive manual touch
         user_choice = [False]
@@ -840,24 +843,47 @@ def run_authenticator_loop(auto_touch=False):
 
     print(f"[*] Opening {hid_dev}...")
     try:
-        raw_fd = os.open(hid_dev, os.O_RDWR)
-        fd = os.fdopen(raw_fd, "rb+", buffering=0)
+        raw_fd = os.open(hid_dev, os.O_RDWR | os.O_NONBLOCK)
     except Exception as e:
         print(f"[!] Cannot open {hid_dev}: {e}")
         return
 
-    session = CTAPSession(fd, auto_touch=auto_touch)
+    wake_r, wake_w = os.pipe()
+    os.set_blocking(wake_r, False)
+    os.set_blocking(wake_w, False)
+
+    # Open kernel uevent netlink socket for zero-CPU USB plug/unplug detection
+    uevent_sock = None
+    try:
+        uevent_sock = socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, socket.NETLINK_KOBJECT_UEVENT)
+        uevent_sock.bind((os.getpid(), 1))
+        uevent_sock.setblocking(False)
+    except Exception:
+        if uevent_sock:
+            try:
+                uevent_sock.close()
+            except Exception:
+                pass
+            uevent_sock = None
+
+    session = CTAPSession(raw_fd, auto_touch=auto_touch, wake_write_fd=wake_w)
 
     def cleanup():
         if not session.running:
             return
         print("\n[*] Stopping session cleanly...")
         session.stop()
-        time.sleep(0.15)
-        try:
-            fd.close()
-        except Exception:
-            pass
+        time.sleep(0.05)
+        for fd_to_close in (raw_fd, wake_r, wake_w):
+            try:
+                os.close(fd_to_close)
+            except Exception:
+                pass
+        if uevent_sock:
+            try:
+                uevent_sock.close()
+            except Exception:
+                pass
         print("[✓] Endpoint released safely.")
 
     # Graceful exit handler to prevent kernel crashes on Ctrl+C
@@ -885,34 +911,71 @@ def run_authenticator_loop(auto_touch=False):
     print("   Press Ctrl+C at any time to return safely to menu.\n", flush=True)
 
     was_disconnected = False
+    enumerating = False
     while session.running and not interrupted[0]:
         try:
-            readable, _, err = select.select([fd], [], [fd], 0.05)  # 50ms for fast CTAPHID response
-            if not session.running or interrupted[0]:
-                break
-            if not readable and not err:
-                continue
-            pkt = fd.read(64)
-            if not pkt or len(pkt) < 64:
-                continue
             if was_disconnected:
-                print("[✓] USB connection restored and active!", flush=True)
+                # Zero-CPU idle wait when USB is disconnected/suspended:
+                # Block indefinitely on uevent netlink + wake pipe when idle;
+                # use 0.2s timeout only during active USB enumeration states.
+                wait_fds = [wake_r] + ([uevent_sock] if uevent_sock else [])
+                timeout = 0.2 if enumerating else (None if uevent_sock else 2.0)
+                readable, _, _ = select.select(wait_fds, [], [], timeout)
+                if not session.running or interrupted[0]:
+                    break
+                if wake_r in readable:
+                    break
+                if uevent_sock and uevent_sock in readable:
+                    while True:
+                        try:
+                            uevent_sock.recv(4096)
+                        except BlockingIOError:
+                            break
+                        except Exception:
+                            break
+                try:
+                    with open("/sys/class/udc/13200000.dwc3/state", "r") as sf:
+                        udc_state = sf.read().strip()
+                    if udc_state != "configured":
+                        enumerating = udc_state in ("attached", "powered", "default", "addressed")
+                        continue
+                except Exception:
+                    pass
+                enumerating = False
                 was_disconnected = False
-            session.process_packet(pkt)
+                print("[✓] USB connection restored and active!", flush=True)
+                continue
+
+            # Connected: pure event-driven wait (timeout=None -> 0% CPU when idle, <1ms wakeup on packet)
+            readable, _, err = select.select([raw_fd, wake_r], [], [raw_fd], None)
+            if not session.running or interrupted[0] or wake_r in readable:
+                break
+            if raw_fd in err and raw_fd not in readable:
+                raise OSError(errno.ESHUTDOWN, "USB endpoint disconnected/suspended")
+
+            while session.running and not interrupted[0]:
+                try:
+                    pkt = os.read(raw_fd, 64)
+                except BlockingIOError:
+                    break
+                if not pkt:
+                    break
+                if len(pkt) < 64:
+                    continue
+                session.process_packet(pkt)
         except (KeyboardInterrupt, SystemExit):
             break
         except Exception as e:
             msg = str(e).lower()
             err_no = getattr(e, "errno", None)
-            if "shutdown" in msg or "input/output" in msg or err_no in (5, 19, 32, 108):
+            if "shutdown" in msg or "input/output" in msg or err_no in (errno.EIO, errno.ENODEV, errno.EPIPE, errno.ESHUTDOWN):
                 if not was_disconnected:
-                    print("[!] USB suspended or bus reset. Waiting cleanly for host...", flush=True)
+                    print("[!] USB suspended or disconnected. Sleeping at 0% CPU until host reconnects...", flush=True)
                     was_disconnected = True
-                time.sleep(0.1)
             else:
                 if session.running:
                     print(f"[!] Session note: {e}", flush=True)
-                time.sleep(0.1)
+                select.select([wake_r], [], [], 0.2)
 
     cleanup()
     signal.signal(signal.SIGINT, orig_sigint)
