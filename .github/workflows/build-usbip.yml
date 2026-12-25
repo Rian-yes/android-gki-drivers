@@ -218,6 +218,19 @@ jobs:
           mkdir -p out/modules
           cp -v "$GITHUB_WORKSPACE/ks/drivers/usb/usbip/usbip-core.ko" out/modules/
           cp -v "$GITHUB_WORKSPACE/ks/drivers/usb/usbip/vhci-hcd.ko" out/modules/
+
+      - name: Build GKI usbip-host.ko (usb_driver port)
+        run: |
+          export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
+          make -j$(nproc) -C "$GITHUB_WORKSPACE/ks/out" \
+            M="$GITHUB_WORKSPACE/drivers/usbip/host" \
+            KBUILD_EXTRA_SYMBOLS="$GITHUB_WORKSPACE/ks/drivers/usb/usbip/Module.symvers" \
+            USBIP_COMMON_DIR="$GITHUB_WORKSPACE/ks/drivers/usb/usbip" \
+            ARCH=arm64 \
+            LLVM=1 LLVM_IAS=1 \
+            modules
+
+          cp -v "$GITHUB_WORKSPACE/drivers/usbip/host/usbip-host.ko" out/modules/
           for m in out/modules/*.ko; do
             echo "=== $m ==="
             modinfo "$m" | grep -E "filename|vermagic|depends" || true

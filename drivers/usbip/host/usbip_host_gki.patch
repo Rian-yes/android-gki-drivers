@@ -1,0 +1,1439 @@
+diff --git "a/C:\\Users\\Share\\.gemini\\antigravity-cli\\brain\\aef85a98-60c2-4403-a8f4-a3eb1211f20e\\scratch\\usbip-src\\stub.h" "b/C:\\Users\\Share\\Documents\\android-gki-drivers\\drivers\\usbip\\host\\stub.h"
+index d112705..e94f82c 100644
+--- "a/C:\\Users\\Share\\.gemini\\antigravity-cli\\brain\\aef85a98-60c2-4403-a8f4-a3eb1211f20e\\scratch\\usbip-src\\stub.h"
++++ "b/C:\\Users\\Share\\Documents\\android-gki-drivers\\drivers\\usbip\\host\\stub.h"
+@@ -1,11 +1,18 @@
+ // SPDX-License-Identifier: GPL-2.0+
+ /*
+  * Copyright (C) 2003-2008 Takahiro Hirofuchi
++ *
++ * Android GKI 5.15 port: converted from usb_device_driver to usb_driver
++ * because usb_register_device_driver / usb_deregister_device_driver,
++ * usb_hub_claim_port / usb_hub_release_port, and sgl_alloc / sgl_free
++ * are not exported in the GKI 5.15 KMI.
+  */
+ 
+ #ifndef __USBIP_STUB_H
+ #define __USBIP_STUB_H
+ 
++#include <linux/atomic.h>
++#include <linux/kref.h>
+ #include <linux/list.h>
+ #include <linux/slab.h>
+ #include <linux/spinlock.h>
+@@ -18,8 +25,26 @@
+ #define STUB_BUSID_ADDED 2
+ #define STUB_BUSID_ALLOC 3
+ 
++/* same as SYSFS_BUS_ID_SIZE */
++#define BUSID_SIZE 32
++
++struct bus_id_priv;
++
+ struct stub_device {
+ 	struct usb_device *udev;
++	struct usb_interface *primary_intf;
++	struct bus_id_priv *busid_priv;
++
++	/*
++	 * Interfaces claimed on behalf of this device (primary_intf is kept
++	 * separately). Protected by busid_priv->busid_lock.
++	 */
++	struct usb_interface *claimed_intfs[USB_MAXINTERFACES];
++	int num_claimed;
++	int bound_intfs;
++	bool disconnecting;
++	bool sysfs_created;
++	struct kref kref;
+ 
+ 	struct usbip_device ud;
+ 	__u32 devid;
+@@ -29,7 +54,7 @@ struct stub_device {
+ 	 * It is allocated as stub_priv_cache and assigned to urb->context.
+ 	 *
+ 	 * stub_priv is always linked to any one of 3 lists;
+-	 *	priv_init: linked to this until the comletion of a urb.
++	 *	priv_init: linked to this until the completion of a urb.
+ 	 *	priv_tx  : linked to this after the completion of a urb.
+ 	 *	priv_free: linked to this after the sending of the result.
+ 	 *
+@@ -54,6 +79,7 @@ struct stub_priv {
+ 	struct stub_device *sdev;
+ 	struct urb **urbs;
+ 	struct scatterlist *sgl;
++	unsigned int sgl_nents;
+ 	int num_urbs;
+ 	int completed_urbs;
+ 	int urb_status;
+@@ -67,9 +93,6 @@ struct stub_unlink {
+ 	__u32 status;
+ };
+ 
+-/* same as SYSFS_BUS_ID_SIZE */
+-#define BUSID_SIZE 32
+-
+ struct bus_id_priv {
+ 	char name[BUSID_SIZE];
+ 	char status;
+@@ -83,8 +106,11 @@ struct bus_id_priv {
+ /* stub_priv is allocated from stub_priv_cache */
+ extern struct kmem_cache *stub_priv_cache;
+ 
++/* Set during usbip_host_exit() before usb_deregister() */
++extern atomic_t stub_unloading;
++
+ /* stub_dev.c */
+-extern struct usb_device_driver stub_driver;
++extern struct usb_driver stub_driver;
+ 
+ /* stub_main.c */
+ struct bus_id_priv *get_busid_priv(const char *busid);
+@@ -92,6 +118,9 @@ void put_busid_priv(struct bus_id_priv *bid);
+ int del_match_busid(char *busid);
+ void stub_free_priv_and_urb(struct stub_priv *priv);
+ void stub_device_cleanup_urbs(struct stub_device *sdev);
++struct scatterlist *stub_sgl_alloc(unsigned long long length, gfp_t gfp,
++				   unsigned int *nent_p);
++void stub_sgl_free(struct scatterlist *sgl, unsigned int nents);
+ 
+ /* stub_rx.c */
+ int stub_rx_loop(void *data);
+diff --git "a/C:\\Users\\Share\\.gemini\\antigravity-cli\\brain\\aef85a98-60c2-4403-a8f4-a3eb1211f20e\\scratch\\usbip-src\\stub_main.c" "b/C:\\Users\\Share\\Documents\\android-gki-drivers\\drivers\\usbip\\host\\stub_main.c"
+index e8c3131..482f784 100644
+--- "a/C:\\Users\\Share\\.gemini\\antigravity-cli\\brain\\aef85a98-60c2-4403-a8f4-a3eb1211f20e\\scratch\\usbip-src\\stub_main.c"
++++ "b/C:\\Users\\Share\\Documents\\android-gki-drivers\\drivers\\usbip\\host\\stub_main.c"
+@@ -1,20 +1,33 @@
+ // SPDX-License-Identifier: GPL-2.0+
+ /*
+  * Copyright (C) 2003-2008 Takahiro Hirofuchi
++ *
++ * Android GKI 5.15 port:
++ * - Uses usb_register() / usb_deregister() (interface-level usb_driver)
++ *   instead of unexported usb_register_device_driver / usb_deregister_device_driver.
++ * - Replaces unexported sgl_alloc / sgl_free with order-0 page helpers
++ *   (stub_sgl_alloc / stub_sgl_free) using KMI-exported __alloc_pages/__free_pages.
++ * - Strips trailing whitespace/newlines in match_busid_store and rebind_store.
++ * - Rebinds interfaces of composite devices safely with usb_get_dev/usb_put_dev.
+  */
+ 
+-#include <linux/string.h>
+-#include <linux/module.h>
++#include <linux/atomic.h>
+ #include <linux/device.h>
++#include <linux/gfp.h>
++#include <linux/math64.h>
++#include <linux/mm.h>
++#include <linux/module.h>
+ #include <linux/scatterlist.h>
++#include <linux/string.h>
+ 
+ #include "usbip_common.h"
+ #include "stub.h"
+ 
+ #define DRIVER_AUTHOR "Takahiro Hirofuchi"
+-#define DRIVER_DESC "USB/IP Host Driver"
++#define DRIVER_DESC "USB/IP Host Driver (Android GKI usb_driver port)"
+ 
+ struct kmem_cache *stub_priv_cache;
++atomic_t stub_unloading = ATOMIC_INIT(0);
+ 
+ /*
+  * busid_tables defines matching busids that usbip can grab. A user can change
+@@ -39,6 +52,18 @@ static void init_busid_table(void)
+ 		spin_lock_init(&busid_table[i].busid_lock);
+ }
+ 
++/* Strip trailing newline / whitespace so shell `echo` works cleanly. */
++static void strip_trailing_ws(char *s)
++{
++	size_t len = strlen(s);
++
++	while (len > 0 && (s[len - 1] == '\n' || s[len - 1] == '\r' ||
++			   s[len - 1] == ' '  || s[len - 1] == '\t')) {
++		s[len - 1] = '\0';
++		len--;
++	}
++}
++
+ /*
+  * Find the index of the busid by name.
+  * Must be called with busid_table_lock held.
+@@ -90,6 +115,9 @@ static int add_match_busid(char *busid)
+ 	int i;
+ 	int ret = -1;
+ 
++	if (!busid[0])
++		return -EINVAL;
++
+ 	spin_lock(&busid_table_lock);
+ 	/* already registered? */
+ 	if (get_busid_idx(busid) >= 0) {
+@@ -121,6 +149,7 @@ int del_match_busid(char *busid)
+ {
+ 	int idx;
+ 	int ret = -1;
++	struct usb_device *udev_to_put = NULL;
+ 
+ 	spin_lock(&busid_table_lock);
+ 	idx = get_busid_idx(busid);
+@@ -132,8 +161,11 @@ int del_match_busid(char *busid)
+ 
+ 	spin_lock(&busid_table[idx].busid_lock);
+ 
+-	if (busid_table[idx].status == STUB_BUSID_OTHER)
++	if (busid_table[idx].status == STUB_BUSID_OTHER) {
+ 		memset(busid_table[idx].name, 0, BUSID_SIZE);
++		udev_to_put = busid_table[idx].udev;
++		busid_table[idx].udev = NULL;
++	}
+ 
+ 	if ((busid_table[idx].status != STUB_BUSID_OTHER) &&
+ 	    (busid_table[idx].status != STUB_BUSID_ADDED))
+@@ -143,6 +175,9 @@ int del_match_busid(char *busid)
+ out:
+ 	spin_unlock(&busid_table_lock);
+ 
++	if (udev_to_put)
++		usb_put_dev(udev_to_put);
++
+ 	return ret;
+ }
+ 
+@@ -167,7 +202,7 @@ static ssize_t match_busid_show(struct device_driver *drv, char *buf)
+ static ssize_t match_busid_store(struct device_driver *dev, const char *buf,
+ 				 size_t count)
+ {
+-	int len;
++	ssize_t len;
+ 	char busid[BUSID_SIZE];
+ 
+ 	if (count < 5)
+@@ -175,7 +210,11 @@ static ssize_t match_busid_store(struct device_driver *dev, const char *buf,
+ 
+ 	/* busid needs to include \0 termination */
+ 	len = strlcpy(busid, buf + 4, BUSID_SIZE);
+-	if (sizeof(busid) <= len)
++	if (len >= sizeof(busid))
++		return -EINVAL;
++
++	strip_trailing_ws(busid);
++	if (!busid[0])
+ 		return -EINVAL;
+ 
+ 	if (!strncmp(buf, "add ", 4)) {
+@@ -198,42 +237,86 @@ static ssize_t match_busid_store(struct device_driver *dev, const char *buf,
+ }
+ static DRIVER_ATTR_RW(match_busid);
+ 
++/*
++ * Rebind all unbound interfaces of busid_priv->udev back to their stock
++ * USB class drivers (usb-storage, usbhid, cdc_acm, etc.).
++ */
+ static int do_rebind(char *busid, struct bus_id_priv *busid_priv)
+ {
+-	int ret = 0;
+-
+-	/* device_attach() callers should hold parent lock for USB */
+-	if (busid_priv->udev->dev.parent)
+-		device_lock(busid_priv->udev->dev.parent);
+-	ret = device_attach(&busid_priv->udev->dev);
+-	if (busid_priv->udev->dev.parent)
+-		device_unlock(busid_priv->udev->dev.parent);
+-	if (ret < 0)
+-		dev_err(&busid_priv->udev->dev, "rebind failed\n");
++	struct usb_device *udev;
++	struct usb_host_config *actconfig;
++	int i, ret = 0;
++
++	spin_lock(&busid_priv->busid_lock);
++	udev = busid_priv->udev;
++	if (udev)
++		usb_get_dev(udev);
++	spin_unlock(&busid_priv->busid_lock);
++
++	if (!udev)
++		return 0;
++
++	if (udev->state == USB_STATE_NOTATTACHED) {
++		usb_put_dev(udev);
++		return 0;
++	}
++
++	/*
++	 * device_attach() on USB interfaces requires holding the parent lock
++	 * (the usb_device itself).
++	 */
++	device_lock(&udev->dev);
++	actconfig = udev->actconfig;
++	if (actconfig) {
++		for (i = 0; i < actconfig->desc.bNumInterfaces; i++) {
++			struct usb_interface *intf = actconfig->interface[i];
++			int r;
++
++			if (!intf || intf->dev.driver)
++				continue;
++			r = device_attach(&intf->dev);
++			if (r < 0) {
++				dev_err(&intf->dev,
++					"rebind failed for %s (%d)\n",
++					dev_name(&intf->dev), r);
++				ret = r;
++			}
++		}
++	}
++	device_unlock(&udev->dev);
++
++	usb_put_dev(udev);
+ 	return ret;
+ }
+ 
+ static void stub_device_rebind(void)
+ {
+-#if IS_MODULE(CONFIG_USBIP_HOST)
++#if IS_MODULE(CONFIG_USBIP_HOST) || defined(MODULE)
+ 	struct bus_id_priv *busid_priv;
+ 	int i;
+ 
+ 	/* update status to STUB_BUSID_OTHER so probe ignores the device */
+ 	spin_lock(&busid_table_lock);
+ 	for (i = 0; i < MAX_BUSID; i++) {
++		spin_lock(&busid_table[i].busid_lock);
+ 		if (busid_table[i].name[0] &&
+ 		    busid_table[i].shutdown_busid) {
+-			busid_priv = &(busid_table[i]);
+-			busid_priv->status = STUB_BUSID_OTHER;
++			busid_table[i].status = STUB_BUSID_OTHER;
+ 		}
++		spin_unlock(&busid_table[i].busid_lock);
+ 	}
+ 	spin_unlock(&busid_table_lock);
+ 
+ 	/* now run rebind - no need to hold locks. driver files are removed */
+ 	for (i = 0; i < MAX_BUSID; i++) {
+-		if (busid_table[i].name[0] &&
+-		    busid_table[i].shutdown_busid) {
++		bool need_rebind;
++
++		spin_lock(&busid_table[i].busid_lock);
++		need_rebind = busid_table[i].name[0] &&
++			      busid_table[i].shutdown_busid;
++		spin_unlock(&busid_table[i].busid_lock);
++
++		if (need_rebind) {
+ 			busid_priv = &(busid_table[i]);
+ 			do_rebind(busid_table[i].name, busid_priv);
+ 		}
+@@ -241,20 +324,42 @@ static void stub_device_rebind(void)
+ #endif
+ }
+ 
++static void release_all_busid_udevs(void)
++{
++	int i;
++
++	for (i = 0; i < MAX_BUSID; i++) {
++		struct usb_device *udev;
++
++		spin_lock(&busid_table[i].busid_lock);
++		udev = busid_table[i].udev;
++		busid_table[i].udev = NULL;
++		spin_unlock(&busid_table[i].busid_lock);
++
++		if (udev)
++			usb_put_dev(udev);
++	}
++}
++
+ static ssize_t rebind_store(struct device_driver *dev, const char *buf,
+-				 size_t count)
++			    size_t count)
+ {
+ 	int ret;
+-	int len;
++	size_t len;
++	char busid[BUSID_SIZE];
+ 	struct bus_id_priv *bid;
+ 
+-	/* buf length should be less that BUSID_SIZE */
++	/* buf length should be less than BUSID_SIZE */
+ 	len = strnlen(buf, BUSID_SIZE);
++	if (len >= BUSID_SIZE)
++		return -EINVAL;
+ 
+-	if (!(len < BUSID_SIZE))
++	strlcpy(busid, buf, BUSID_SIZE);
++	strip_trailing_ws(busid);
++	if (!busid[0])
+ 		return -EINVAL;
+ 
+-	bid = get_busid_priv(buf);
++	bid = get_busid_priv(busid);
+ 	if (!bid)
+ 		return -ENODEV;
+ 
+@@ -263,18 +368,77 @@ static ssize_t rebind_store(struct device_driver *dev, const char *buf,
+ 	/* release the busid lock */
+ 	put_busid_priv(bid);
+ 
+-	ret = do_rebind((char *) buf, bid);
++	ret = do_rebind(busid, bid);
+ 	if (ret < 0)
+ 		return ret;
+ 
+ 	/* delete device from busid_table */
+-	del_match_busid((char *) buf);
++	del_match_busid(busid);
+ 
+ 	return count;
+ }
+ 
+ static DRIVER_ATTR_WO(rebind);
+ 
++/*
++ * KMI-safe replacements for unexported sgl_alloc() / sgl_free().
++ * Uses order-0 pages to stay resilient on fragmented Android RAM.
++ */
++#define STUB_SGL_MAX_BYTES (64ULL * 1024 * 1024)
++
++struct scatterlist *stub_sgl_alloc(unsigned long long length, gfp_t gfp,
++				   unsigned int *nent_p)
++{
++	struct scatterlist *sgl;
++	unsigned int nents, i;
++	unsigned long long remaining = length;
++
++	if (!length || length > STUB_SGL_MAX_BYTES)
++		return NULL;
++
++	nents = DIV_ROUND_UP_ULL(length, PAGE_SIZE);
++	sgl = kmalloc_array(nents, sizeof(*sgl), gfp);
++	if (!sgl)
++		return NULL;
++
++	sg_init_table(sgl, nents);
++
++	for (i = 0; i < nents; i++) {
++		struct page *page = alloc_page(gfp);
++		unsigned int chunk;
++
++		if (!page) {
++			stub_sgl_free(sgl, i);
++			return NULL;
++		}
++		chunk = (unsigned int)min_t(unsigned long long,
++					    remaining, PAGE_SIZE);
++		sg_set_page(&sgl[i], page, chunk, 0);
++		remaining -= chunk;
++	}
++
++	if (nent_p)
++		*nent_p = nents;
++
++	return sgl;
++}
++
++void stub_sgl_free(struct scatterlist *sgl, unsigned int nents)
++{
++	unsigned int i;
++
++	if (!sgl)
++		return;
++
++	for (i = 0; i < nents; i++) {
++		struct page *page = sg_page(&sgl[i]);
++
++		if (page)
++			__free_page(page);
++	}
++	kfree(sgl);
++}
++
+ static struct stub_priv *stub_priv_pop_from_listhead(struct list_head *listhead)
+ {
+ 	struct stub_priv *priv, *tmp;
+@@ -296,19 +460,18 @@ void stub_free_priv_and_urb(struct stub_priv *priv)
+ 		urb = priv->urbs[i];
+ 
+ 		if (!urb)
+-			return;
++			continue;
+ 
+ 		kfree(urb->setup_packet);
+ 		urb->setup_packet = NULL;
+ 
+-
+ 		if (urb->transfer_buffer && !priv->sgl) {
+ 			kfree(urb->transfer_buffer);
+ 			urb->transfer_buffer = NULL;
+ 		}
+ 
+ 		if (urb->num_sgs) {
+-			sgl_free(urb->sg);
++			stub_sgl_free(urb->sg, urb->num_sgs);
+ 			urb->sg = NULL;
+ 			urb->num_sgs = 0;
+ 		}
+@@ -317,8 +480,11 @@ void stub_free_priv_and_urb(struct stub_priv *priv)
+ 	}
+ 	if (!list_empty(&priv->list))
+ 		list_del(&priv->list);
+-	if (priv->sgl)
+-		sgl_free(priv->sgl);
++	if (priv->sgl) {
++		stub_sgl_free(priv->sgl, priv->sgl_nents);
++		priv->sgl = NULL;
++		priv->sgl_nents = 0;
++	}
+ 	kfree(priv->urbs);
+ 	kmem_cache_free(stub_priv_cache, priv);
+ }
+@@ -354,8 +520,10 @@ void stub_device_cleanup_urbs(struct stub_device *sdev)
+ 	dev_dbg(&sdev->udev->dev, "Stub device cleaning up urbs\n");
+ 
+ 	while ((priv = stub_priv_pop(sdev))) {
+-		for (i = 0; i < priv->num_urbs; i++)
+-			usb_kill_urb(priv->urbs[i]);
++		for (i = 0; i < priv->num_urbs; i++) {
++			if (priv->urbs[i])
++				usb_kill_urb(priv->urbs[i]);
++		}
+ 
+ 		stub_free_priv_and_urb(priv);
+ 	}
+@@ -365,6 +533,7 @@ static int __init usbip_host_init(void)
+ {
+ 	int ret;
+ 
++	atomic_set(&stub_unloading, 0);
+ 	init_busid_table();
+ 
+ 	stub_priv_cache = KMEM_CACHE(stub_priv, SLAB_HWCACHE_ALIGN);
+@@ -373,7 +542,7 @@ static int __init usbip_host_init(void)
+ 		return -ENOMEM;
+ 	}
+ 
+-	ret = usb_register_device_driver(&stub_driver, THIS_MODULE);
++	ret = usb_register(&stub_driver);
+ 	if (ret) {
+ 		pr_err("usb_register failed %d\n", ret);
+ 		goto err_usb_register;
+@@ -382,21 +551,25 @@ static int __init usbip_host_init(void)
+ 	ret = driver_create_file(&stub_driver.drvwrap.driver,
+ 				 &driver_attr_match_busid);
+ 	if (ret) {
+-		pr_err("driver_create_file failed\n");
+-		goto err_create_file;
++		pr_err("driver_create_file match_busid failed %d\n", ret);
++		goto err_create_match;
+ 	}
+ 
+ 	ret = driver_create_file(&stub_driver.drvwrap.driver,
+ 				 &driver_attr_rebind);
+ 	if (ret) {
+-		pr_err("driver_create_file failed\n");
+-		goto err_create_file;
++		pr_err("driver_create_file rebind failed %d\n", ret);
++		goto err_create_rebind;
+ 	}
+ 
+-	return ret;
++	pr_info("usbip-host (GKI usb_driver port) registered\n");
++	return 0;
+ 
+-err_create_file:
+-	usb_deregister_device_driver(&stub_driver);
++err_create_rebind:
++	driver_remove_file(&stub_driver.drvwrap.driver,
++			   &driver_attr_match_busid);
++err_create_match:
++	usb_deregister(&stub_driver);
+ err_usb_register:
+ 	kmem_cache_destroy(stub_priv_cache);
+ 	return ret;
+@@ -404,6 +577,8 @@ err_usb_register:
+ 
+ static void __exit usbip_host_exit(void)
+ {
++	atomic_set(&stub_unloading, 1);
++
+ 	driver_remove_file(&stub_driver.drvwrap.driver,
+ 			   &driver_attr_match_busid);
+ 
+@@ -411,14 +586,16 @@ static void __exit usbip_host_exit(void)
+ 			   &driver_attr_rebind);
+ 
+ 	/*
+-	 * deregister() calls stub_disconnect() for all devices. Device
+-	 * specific data is cleared in stub_disconnect().
++	 * deregister() calls stub_disconnect() for all bound interfaces.
++	 * Because stub_unloading is set, stub_disconnect() will not call
++	 * usb_driver_release_interface() re-entrantly.
+ 	 */
+-	usb_deregister_device_driver(&stub_driver);
++	usb_deregister(&stub_driver);
+ 
+-	/* initiate scan to attach devices */
++	/* initiate scan to re-attach unbound interfaces to stock drivers */
+ 	stub_device_rebind();
+ 
++	release_all_busid_udevs();
+ 	kmem_cache_destroy(stub_priv_cache);
+ }
+ 
+diff --git "a/C:\\Users\\Share\\.gemini\\antigravity-cli\\brain\\aef85a98-60c2-4403-a8f4-a3eb1211f20e\\scratch\\usbip-src\\stub_dev.c" "b/C:\\Users\\Share\\Documents\\android-gki-drivers\\drivers\\usbip\\host\\stub_dev.c"
+index 4104eea..c163209 100644
+--- "a/C:\\Users\\Share\\.gemini\\antigravity-cli\\brain\\aef85a98-60c2-4403-a8f4-a3eb1211f20e\\scratch\\usbip-src\\stub_dev.c"
++++ "b/C:\\Users\\Share\\Documents\\android-gki-drivers\\drivers\\usbip\\host\\stub_dev.c"
+@@ -1,24 +1,39 @@
+ // SPDX-License-Identifier: GPL-2.0+
+ /*
+  * Copyright (C) 2003-2008 Takahiro Hirofuchi
++ *
++ * Android GKI 5.15 port:
++ * - Implements struct usb_driver (per-interface binding) instead of
++ *   struct usb_device_driver (whole-device binding).
++ * - Claims sibling interfaces on composite devices using
++ *   usb_driver_claim_interface(), with kref-guarded teardown to prevent
++ *   double-free / use-after-free regardless of disconnect order.
++ * - Drops unexported usb_hub_claim_port / usb_hub_release_port calls.
++ * - Exposes usbip_status, usbip_sockfd, usbip_debug on the primary interface
++ *   only via sysfs_create_group / sysfs_remove_group.
++ * - Adds pre_reset / post_reset so usb_reset_device() does not unbind the
++ *   driver and deadlock stub_rx.
++ * - Fixes missing mutex_lock on the stub down path in usbip_sockfd_store.
+  */
+ 
+ #include <linux/device.h>
+ #include <linux/file.h>
+ #include <linux/kthread.h>
+ #include <linux/module.h>
++#include <linux/sysfs.h>
+ 
+ #include "usbip_common.h"
+ #include "stub.h"
+ 
+ /*
+  * usbip_status shows the status of usbip-host as long as this driver is bound
+- * to the target device.
++ * to the target primary interface.
+  */
+ static ssize_t usbip_status_show(struct device *dev,
+ 				 struct device_attribute *attr, char *buf)
+ {
+-	struct stub_device *sdev = dev_get_drvdata(dev);
++	struct usb_interface *intf = to_usb_interface(dev);
++	struct stub_device *sdev = usb_get_intfdata(intf);
+ 	int status;
+ 
+ 	if (!sdev) {
+@@ -39,10 +54,12 @@ static DEVICE_ATTR_RO(usbip_status);
+  * is used to transfer usbip requests by kernel threads. -1 is a magic number
+  * by which usbip connection is finished.
+  */
+-static ssize_t usbip_sockfd_store(struct device *dev, struct device_attribute *attr,
+-			    const char *buf, size_t count)
++static ssize_t usbip_sockfd_store(struct device *dev,
++				  struct device_attribute *attr,
++				  const char *buf, size_t count)
+ {
+-	struct stub_device *sdev = dev_get_drvdata(dev);
++	struct usb_interface *intf = to_usb_interface(dev);
++	struct stub_device *sdev = usb_get_intfdata(intf);
+ 	int sockfd = 0;
+ 	struct socket *socket;
+ 	int rv;
+@@ -73,12 +90,12 @@ static ssize_t usbip_sockfd_store(struct device *dev, struct device_attribute *a
+ 
+ 		socket = sockfd_lookup(sockfd, &err);
+ 		if (!socket) {
+-			dev_err(dev, "failed to lookup sock");
++			dev_err(dev, "failed to lookup sock\n");
+ 			goto err;
+ 		}
+ 
+ 		if (socket->type != SOCK_STREAM) {
+-			dev_err(dev, "Expecting SOCK_STREAM - found %d",
++			dev_err(dev, "Expecting SOCK_STREAM - found %d\n",
+ 				socket->type);
+ 			goto sock_err;
+ 		}
+@@ -118,6 +135,7 @@ static ssize_t usbip_sockfd_store(struct device *dev, struct device_attribute *a
+ 	} else {
+ 		dev_info(dev, "stub down\n");
+ 
++		mutex_lock(&sdev->ud.sysfs_lock);
+ 		spin_lock_irq(&sdev->ud.lock);
+ 		if (sdev->ud.status != SDEV_ST_USED)
+ 			goto err;
+@@ -146,18 +164,15 @@ static struct attribute *usbip_attrs[] = {
+ 	&dev_attr_usbip_debug.attr,
+ 	NULL,
+ };
+-ATTRIBUTE_GROUPS(usbip);
++
++static const struct attribute_group usbip_group = {
++	.attrs = usbip_attrs,
++};
+ 
+ static void stub_shutdown_connection(struct usbip_device *ud)
+ {
+ 	struct stub_device *sdev = container_of(ud, struct stub_device, ud);
+ 
+-	/*
+-	 * When removing an exported device, kernel panic sometimes occurred
+-	 * and then EIP was sk_wait_data of stub_rx thread. Is this because
+-	 * sk_wait_data returned though stub_rx thread was already finished by
+-	 * step 1?
+-	 */
+ 	if (ud->tcp_socket) {
+ 		dev_dbg(&sdev->udev->dev, "shutdown sockfd %d\n", ud->sockfd);
+ 		kernel_sock_shutdown(ud->tcp_socket, SHUT_RDWR);
+@@ -213,11 +228,11 @@ static void stub_device_reset(struct usbip_device *ud)
+ 	struct usb_device *udev = sdev->udev;
+ 	int ret;
+ 
+-	dev_dbg(&udev->dev, "device reset");
++	dev_dbg(&udev->dev, "device reset\n");
+ 
+ 	ret = usb_lock_device_for_reset(udev, NULL);
+ 	if (ret < 0) {
+-		dev_err(&udev->dev, "lock for reset\n");
++		dev_err(&udev->dev, "lock for reset failed %d\n", ret);
+ 		spin_lock_irq(&ud->lock);
+ 		ud->status = SDEV_ST_ERROR;
+ 		spin_unlock_irq(&ud->lock);
+@@ -230,7 +245,7 @@ static void stub_device_reset(struct usbip_device *ud)
+ 
+ 	spin_lock_irq(&ud->lock);
+ 	if (ret) {
+-		dev_err(&udev->dev, "device reset\n");
++		dev_err(&udev->dev, "device reset failed %d\n", ret);
+ 		ud->status = SDEV_ST_ERROR;
+ 	} else {
+ 		dev_info(&udev->dev, "device reset\n");
+@@ -249,23 +264,25 @@ static void stub_device_unusable(struct usbip_device *ud)
+ /**
+  * stub_device_alloc - allocate a new stub_device struct
+  * @udev: usb_device of a new device
+- *
+- * Allocates and initializes a new stub_device struct.
++ * @intf: primary usb_interface being probed
+  */
+-static struct stub_device *stub_device_alloc(struct usb_device *udev)
++static struct stub_device *stub_device_alloc(struct usb_device *udev,
++					     struct usb_interface *intf)
+ {
+ 	struct stub_device *sdev;
+ 	int busnum = udev->bus->busnum;
+ 	int devnum = udev->devnum;
+ 
+-	dev_dbg(&udev->dev, "allocating stub device");
++	dev_dbg(&udev->dev, "allocating stub device\n");
+ 
+-	/* yes, it's a new device */
+ 	sdev = kzalloc(sizeof(struct stub_device), GFP_KERNEL);
+ 	if (!sdev)
+ 		return NULL;
+ 
+ 	sdev->udev = usb_get_dev(udev);
++	sdev->primary_intf = intf;
++	sdev->bound_intfs = 1;
++	kref_init(&sdev->kref);
+ 
+ 	/*
+ 	 * devid is defined with devnum when this driver is first allocated.
+@@ -300,236 +317,334 @@ static struct stub_device *stub_device_alloc(struct usb_device *udev)
+ 	return sdev;
+ }
+ 
+-static void stub_device_free(struct stub_device *sdev)
++static void stub_device_release(struct kref *kref)
+ {
++	struct stub_device *sdev = container_of(kref, struct stub_device, kref);
++
++	usb_put_dev(sdev->udev);
+ 	kfree(sdev);
+ }
+ 
+-static int stub_probe(struct usb_device *udev)
++static void shutdown_busid(struct stub_device *sdev)
+ {
+-	struct stub_device *sdev = NULL;
++	usbip_event_add(&sdev->ud, SDEV_EVENT_REMOVED);
++
++	/* wait for the stop of the event handler */
++	usbip_stop_eh(&sdev->ud);
++}
++
++/*
++ * Wildcard id_table so manual match_busid + sysfs bind works without
++ * requiring userspace to echo VID/PID into new_id first.
++ * We intentionally do NOT call MODULE_DEVICE_TABLE(usb, stub_table) so
++ * depmod/hotplug never auto-loads usbip-host.ko.
++ * stub_probe() strictly rejects any device not listed in match_busid.
++ */
++static const struct usb_device_id stub_table[] = {
++	{ .driver_info = 1 },
++	{ }
++};
++
++static int stub_probe(struct usb_interface *intf,
++		      const struct usb_device_id *id)
++{
++	struct usb_device *udev = interface_to_usbdev(intf);
+ 	const char *udev_busid = dev_name(&udev->dev);
+ 	struct bus_id_priv *busid_priv;
+-	int rc = 0;
++	struct stub_device *sdev = NULL;
++	struct usb_host_config *actconfig;
++	struct usb_interface *claimed[USB_MAXINTERFACES];
++	int num_claimed = 0;
++	int i, rc = 0;
+ 	char save_status;
+ 
+-	dev_dbg(&udev->dev, "Enter probe\n");
+-
+-	/* Not sure if this is our device. Allocate here to avoid
+-	 * calling alloc while holding busid_table lock.
+-	 */
+-	sdev = stub_device_alloc(udev);
+-	if (!sdev)
+-		return -ENOMEM;
++	dev_dbg(&intf->dev, "Enter probe (%s)\n", udev_busid);
+ 
+ 	/* check we should claim or not by busid_table */
+ 	busid_priv = get_busid_priv(udev_busid);
+ 	if (!busid_priv || (busid_priv->status == STUB_BUSID_REMOV) ||
+ 	    (busid_priv->status == STUB_BUSID_OTHER)) {
+-		dev_info(&udev->dev,
++		dev_dbg(&intf->dev,
+ 			"%s is not in match_busid table... skip!\n",
+ 			udev_busid);
+-
+-		/*
+-		 * Return value should be ENODEV or ENOXIO to continue trying
+-		 * other matched drivers by the driver core.
+-		 * See driver_probe_device() in driver/base/dd.c
+-		 */
+-		rc = -ENODEV;
+-		if (!busid_priv)
+-			goto sdev_free;
+-
+-		goto call_put_busid_priv;
++		put_busid_priv(busid_priv);
++		return -ENODEV;
+ 	}
+ 
+-	if (udev->descriptor.bDeviceClass == USB_CLASS_HUB) {
+-		dev_dbg(&udev->dev, "%s is a usb hub device... skip!\n",
+-			 udev_busid);
+-		rc = -ENODEV;
+-		goto call_put_busid_priv;
++	if (udev->descriptor.bDeviceClass == USB_CLASS_HUB ||
++	    intf->cur_altsetting->desc.bInterfaceClass == USB_CLASS_HUB) {
++		dev_dbg(&intf->dev, "%s is a usb hub... skip!\n", udev_busid);
++		put_busid_priv(busid_priv);
++		return -ENODEV;
+ 	}
+ 
+ 	if (!strcmp(udev->bus->bus_name, "vhci_hcd")) {
+-		dev_dbg(&udev->dev,
+-			"%s is attached on vhci_hcd... skip!\n",
+-			udev_busid);
++		dev_dbg(&intf->dev,
++			"%s is attached on vhci_hcd... skip!\n", udev_busid);
++		put_busid_priv(busid_priv);
++		return -ENODEV;
++	}
+ 
+-		rc = -ENODEV;
+-		goto call_put_busid_priv;
++	if (busid_priv->sdev) {
++		dev_dbg(&intf->dev,
++			"%s already claimed by usbip-host... skip!\n",
++			udev_busid);
++		put_busid_priv(busid_priv);
++		return -EBUSY;
+ 	}
+ 
++	put_busid_priv(busid_priv);
+ 
+-	dev_info(&udev->dev,
+-		"usbip-host: register new device (bus %u dev %u)\n",
+-		udev->bus->busnum, udev->devnum);
++	/* Allocate outside busid_lock */
++	sdev = stub_device_alloc(udev, intf);
++	if (!sdev)
++		return -ENOMEM;
+ 
+-	busid_priv->shutdown_busid = 0;
++	/* Re-check under lock to avoid race between two sibling probes */
++	busid_priv = get_busid_priv(udev_busid);
++	if (!busid_priv || (busid_priv->status == STUB_BUSID_REMOV) ||
++	    (busid_priv->status == STUB_BUSID_OTHER)) {
++		put_busid_priv(busid_priv);
++		kref_put(&sdev->kref, stub_device_release);
++		return -ENODEV;
++	}
++	if (busid_priv->sdev) {
++		put_busid_priv(busid_priv);
++		kref_put(&sdev->kref, stub_device_release);
++		return -EBUSY;
++	}
+ 
+-	/* set private data to usb_device */
+-	dev_set_drvdata(&udev->dev, sdev);
++	dev_info(&intf->dev,
++		 "usbip-host: register new device %s (bus %u dev %u, primary %s)\n",
++		 udev_busid, udev->bus->busnum, udev->devnum,
++		 dev_name(&intf->dev));
+ 
++	busid_priv->shutdown_busid = 0;
+ 	busid_priv->sdev = sdev;
+-	busid_priv->udev = udev;
++	sdev->busid_priv = busid_priv;
+ 
+-	save_status = busid_priv->status;
+-	busid_priv->status = STUB_BUSID_ALLOC;
++	if (busid_priv->udev != udev) {
++		struct usb_device *old_udev = busid_priv->udev;
+ 
+-	/* release the busid_lock */
+-	put_busid_priv(busid_priv);
++		busid_priv->udev = usb_get_dev(udev);
++		save_status = busid_priv->status;
++		busid_priv->status = STUB_BUSID_ALLOC;
++		put_busid_priv(busid_priv);
++		if (old_udev)
++			usb_put_dev(old_udev);
++	} else {
++		save_status = busid_priv->status;
++		busid_priv->status = STUB_BUSID_ALLOC;
++		put_busid_priv(busid_priv);
++	}
++
++	usb_set_intfdata(intf, sdev);
+ 
+ 	/*
+-	 * Claim this hub port.
+-	 * It doesn't matter what value we pass as owner
+-	 * (struct dev_state) as long as it is unique.
++	 * Create usbip_status, usbip_sockfd, usbip_debug on primary_intf only.
+ 	 */
+-	rc = usb_hub_claim_port(udev->parent, udev->portnum,
+-			(struct usb_dev_state *) udev);
++	rc = sysfs_create_group(&intf->dev.kobj, &usbip_group);
+ 	if (rc) {
+-		dev_dbg(&udev->dev, "unable to claim port\n");
+-		goto err_port;
++		dev_err(&intf->dev, "sysfs_create_group failed (%d)\n", rc);
++		goto err_sysfs;
++	}
++	sdev->sysfs_created = true;
++
++	/*
++	 * Claim all sibling interfaces in the active configuration so no other
++	 * kernel class driver owns part of this composite device.
++	 * Note: usb_probe_interface() already holds device_lock(&udev->dev).
++	 */
++	actconfig = udev->actconfig;
++	if (actconfig) {
++		for (i = 0; i < actconfig->desc.bNumInterfaces; i++) {
++			struct usb_interface *sib = actconfig->interface[i];
++
++			if (!sib || sib == intf)
++				continue;
++
++			if (sib->dev.driver) {
++				dev_err(&intf->dev,
++					"sibling interface %s still bound to driver %s; unbind it first\n",
++					dev_name(&sib->dev),
++					sib->dev.driver->name);
++				rc = -EBUSY;
++				goto err_claim;
++			}
++
++			spin_lock(&busid_priv->busid_lock);
++			sdev->claimed_intfs[sdev->num_claimed++] = sib;
++			sdev->bound_intfs++;
++			kref_get(&sdev->kref);
++			spin_unlock(&busid_priv->busid_lock);
++
++			rc = usb_driver_claim_interface(&stub_driver, sib, sdev);
++			if (rc) {
++				dev_err(&intf->dev,
++					"failed to claim sibling %s (%d)\n",
++					dev_name(&sib->dev), rc);
++				spin_lock(&busid_priv->busid_lock);
++				sdev->claimed_intfs[--sdev->num_claimed] = NULL;
++				sdev->bound_intfs--;
++				spin_unlock(&busid_priv->busid_lock);
++				kref_put(&sdev->kref, stub_device_release);
++				goto err_claim;
++			}
++			claimed[num_claimed++] = sib;
++		}
+ 	}
+ 
+ 	return 0;
+ 
+-err_port:
+-	dev_set_drvdata(&udev->dev, NULL);
++err_claim:
++	for (i = 0; i < num_claimed; i++) {
++		spin_lock(&busid_priv->busid_lock);
++		sdev->disconnecting = true;
++		spin_unlock(&busid_priv->busid_lock);
++		usb_driver_release_interface(&stub_driver, claimed[i]);
++	}
++	if (sdev->sysfs_created) {
++		sysfs_remove_group(&intf->dev.kobj, &usbip_group);
++		sdev->sysfs_created = false;
++	}
++err_sysfs:
++	usb_set_intfdata(intf, NULL);
+ 
+-	/* we already have busid_priv, just lock busid_lock */
+ 	spin_lock(&busid_priv->busid_lock);
+ 	busid_priv->sdev = NULL;
+ 	busid_priv->status = save_status;
+ 	spin_unlock(&busid_priv->busid_lock);
+-	/* lock is released - go to free */
+-	goto sdev_free;
+-
+-call_put_busid_priv:
+-	/* release the busid_lock */
+-	put_busid_priv(busid_priv);
+-
+-sdev_free:
+-	usb_put_dev(udev);
+-	stub_device_free(sdev);
+ 
++	kref_put(&sdev->kref, stub_device_release);
+ 	return rc;
+ }
+ 
+-static void shutdown_busid(struct bus_id_priv *busid_priv)
++static void stub_disconnect(struct usb_interface *intf)
+ {
+-	usbip_event_add(&busid_priv->sdev->ud, SDEV_EVENT_REMOVED);
+-
+-	/* wait for the stop of the event handler */
+-	usbip_stop_eh(&busid_priv->sdev->ud);
+-}
+-
+-/*
+- * called in usb_disconnect() or usb_deregister()
+- * but only if actconfig(active configuration) exists
+- */
+-static void stub_disconnect(struct usb_device *udev)
+-{
+-	struct stub_device *sdev;
+-	const char *udev_busid = dev_name(&udev->dev);
++	struct usb_device *udev = interface_to_usbdev(intf);
++	struct stub_device *sdev = usb_get_intfdata(intf);
+ 	struct bus_id_priv *busid_priv;
+-	int rc;
++	struct usb_interface *to_release[USB_MAXINTERFACES];
++	int num_to_release = 0;
++	bool do_shutdown = false;
++	int i, remaining;
+ 
+-	dev_dbg(&udev->dev, "Enter disconnect\n");
++	dev_dbg(&intf->dev, "Enter disconnect (%s)\n", dev_name(&intf->dev));
+ 
+-	busid_priv = get_busid_priv(udev_busid);
+-	if (!busid_priv) {
+-		BUG();
++	if (!sdev)
+ 		return;
+-	}
+ 
+-	sdev = dev_get_drvdata(&udev->dev);
++	usb_set_intfdata(intf, NULL);
++	busid_priv = sdev->busid_priv;
+ 
+-	/* get stub_device */
+-	if (!sdev) {
+-		dev_err(&udev->dev, "could not get device");
+-		/* release busid_lock */
+-		put_busid_priv(busid_priv);
++	if (intf == sdev->primary_intf) {
++		if (sdev->sysfs_created) {
++			sysfs_remove_group(&intf->dev.kobj, &usbip_group);
++			sdev->sysfs_created = false;
++		}
++		sdev->primary_intf = NULL;
++	}
++
++	/* If usb reset is called from event handler */
++	if (usbip_in_eh(current)) {
++		dev_dbg(&intf->dev, "disconnect during eh reset\n");
+ 		return;
+ 	}
+ 
+-	dev_set_drvdata(&udev->dev, NULL);
++	spin_lock(&busid_priv->busid_lock);
+ 
+-	/* release busid_lock before call to remove device files */
+-	put_busid_priv(busid_priv);
++	/* Remove this interface from claimed_intfs[] if present */
++	for (i = 0; i < sdev->num_claimed; i++) {
++		if (sdev->claimed_intfs[i] == intf) {
++			sdev->claimed_intfs[i] = NULL;
++			break;
++		}
++	}
+ 
+-	/*
+-	 * NOTE: rx/tx threads are invoked for each usb_device.
+-	 */
++	if (!sdev->disconnecting) {
++		sdev->disconnecting = true;
++		do_shutdown = true;
+ 
+-	/* release port */
+-	rc = usb_hub_release_port(udev->parent, udev->portnum,
+-				  (struct usb_dev_state *) udev);
+-	/*
+-	 * NOTE: If a HUB disconnect triggered disconnect of the down stream
+-	 * device usb_hub_release_port will return -ENODEV so we can safely ignore
+-	 * that error here.
+-	 */
+-	if (rc && (rc != -ENODEV)) {
+-		dev_dbg(&udev->dev, "unable to release port (%i)\n", rc);
+-		return;
++		if (!busid_priv->shutdown_busid)
++			busid_priv->shutdown_busid = 1;
++
++		/*
++		 * Snapshot any sibling interfaces we should release after
++		 * dropping busid_lock. Skip if we're inside usb_deregister()
++		 * (rmmod) or if the physical device is already gone.
++		 */
++		if (!atomic_read(&stub_unloading) &&
++		    udev->state != USB_STATE_NOTATTACHED) {
++			for (i = 0; i < sdev->num_claimed; i++) {
++				if (sdev->claimed_intfs[i]) {
++					to_release[num_to_release++] =
++						sdev->claimed_intfs[i];
++					sdev->claimed_intfs[i] = NULL;
++				}
++			}
++		}
+ 	}
+ 
+-	/* If usb reset is called from event handler */
+-	if (usbip_in_eh(current))
+-		return;
++	remaining = --sdev->bound_intfs;
++	if (remaining == 0) {
++		busid_priv->sdev = NULL;
++		if (busid_priv->status == STUB_BUSID_ALLOC)
++			busid_priv->status = STUB_BUSID_ADDED;
++	}
+ 
+-	/* we already have busid_priv, just lock busid_lock */
+-	spin_lock(&busid_priv->busid_lock);
+-	if (!busid_priv->shutdown_busid)
+-		busid_priv->shutdown_busid = 1;
+-	/* release busid_lock */
+ 	spin_unlock(&busid_priv->busid_lock);
+ 
+-	/* shutdown the current connection */
+-	shutdown_busid(busid_priv);
++	if (do_shutdown)
++		shutdown_busid(sdev);
+ 
+-	usb_put_dev(sdev->udev);
+-
+-	/* we already have busid_priv, just lock busid_lock */
+-	spin_lock(&busid_priv->busid_lock);
+-	/* free sdev */
+-	busid_priv->sdev = NULL;
+-	stub_device_free(sdev);
++	/*
++	 * Release sibling interfaces (or primary if a sibling disconnected
++	 * first on manual unbind). Our own kref reference stays alive until
++	 * kref_put() below so nested stub_disconnect() calls cannot free sdev
++	 * out from under us.
++	 */
++	for (i = 0; i < num_to_release; i++)
++		usb_driver_release_interface(&stub_driver, to_release[i]);
+ 
+-	if (busid_priv->status == STUB_BUSID_ALLOC)
+-		busid_priv->status = STUB_BUSID_ADDED;
+-	/* release busid_lock */
+-	spin_unlock(&busid_priv->busid_lock);
+-	return;
++	kref_put(&sdev->kref, stub_device_release);
+ }
+ 
+-#ifdef CONFIG_PM
+-
+-/* These functions need usb_port_suspend and usb_port_resume,
+- * which reside in drivers/usb/core/usb.h. Skip for now. */
+-
+-static int stub_suspend(struct usb_device *udev, pm_message_t message)
++static int stub_pre_reset(struct usb_interface *intf)
+ {
+-	dev_dbg(&udev->dev, "stub_suspend\n");
+-
++	dev_dbg(&intf->dev, "stub_pre_reset\n");
+ 	return 0;
+ }
+ 
+-static int stub_resume(struct usb_device *udev, pm_message_t message)
++static int stub_post_reset(struct usb_interface *intf)
+ {
+-	dev_dbg(&udev->dev, "stub_resume\n");
+-
++	dev_dbg(&intf->dev, "stub_post_reset\n");
+ 	return 0;
+ }
+ 
+-#endif	/* CONFIG_PM */
++#ifdef CONFIG_PM
++static int stub_suspend(struct usb_interface *intf, pm_message_t message)
++{
++	dev_dbg(&intf->dev, "stub_suspend\n");
++	return 0;
++}
+ 
+-struct usb_device_driver stub_driver = {
+-	.name		= "usbip-host",
+-	.probe		= stub_probe,
+-	.disconnect	= stub_disconnect,
++static int stub_resume(struct usb_interface *intf)
++{
++	dev_dbg(&intf->dev, "stub_resume\n");
++	return 0;
++}
++#endif /* CONFIG_PM */
++
++struct usb_driver stub_driver = {
++	.name			= "usbip-host",
++	.probe			= stub_probe,
++	.disconnect		= stub_disconnect,
++	.pre_reset		= stub_pre_reset,
++	.post_reset		= stub_post_reset,
+ #ifdef CONFIG_PM
+-	.suspend	= stub_suspend,
+-	.resume		= stub_resume,
++	.suspend		= stub_suspend,
++	.resume			= stub_resume,
+ #endif
+-	.supports_autosuspend	=	0,
+-	.dev_groups	= usbip_groups,
++	.id_table		= stub_table,
++	.supports_autosuspend	= 0,
+ };
+diff --git "a/C:\\Users\\Share\\.gemini\\antigravity-cli\\brain\\aef85a98-60c2-4403-a8f4-a3eb1211f20e\\scratch\\usbip-src\\stub_rx.c" "b/C:\\Users\\Share\\Documents\\android-gki-drivers\\drivers\\usbip\\host\\stub_rx.c"
+index 5dd41e8..2abe17f 100644
+--- "a/C:\\Users\\Share\\.gemini\\antigravity-cli\\brain\\aef85a98-60c2-4403-a8f4-a3eb1211f20e\\scratch\\usbip-src\\stub_rx.c"
++++ "b/C:\\Users\\Share\\Documents\\android-gki-drivers\\drivers\\usbip\\host\\stub_rx.c"
+@@ -1,6 +1,12 @@
+ // SPDX-License-Identifier: GPL-2.0+
+ /*
+  * Copyright (C) 2003-2008 Takahiro Hirofuchi
++ *
++ * Android GKI 5.15 port:
++ * - Replaces unexported sgl_alloc / sgl_free with stub_sgl_alloc / stub_sgl_free.
++ * - Avoids calling usb_set_configuration() synchronously from stub_rx when
++ *   bound as an interface usb_driver (which would unbind ourselves and deadlock
++ *   kthread_stop(stub_rx)).
+  */
+ 
+ #include <asm/byteorder.h>
+@@ -133,17 +139,28 @@ static int tweak_set_configuration_cmd(struct urb *urb)
+ 	struct stub_device *sdev = priv->sdev;
+ 	struct usb_ctrlrequest *req;
+ 	__u16 config;
+-	int err;
++	int active = -1;
+ 
+ 	req = (struct usb_ctrlrequest *) urb->setup_packet;
+ 	config = le16_to_cpu(req->wValue);
+ 
+-	usb_lock_device(sdev->udev);
+-	err = usb_set_configuration(sdev->udev, config);
+-	usb_unlock_device(sdev->udev);
+-	if (err && err != -ENODEV)
+-		dev_err(&sdev->udev->dev, "can't set config #%d, error %d\n",
+-			config, err);
++	if (sdev->udev->actconfig)
++		active = sdev->udev->actconfig->desc.bConfigurationValue;
++
++	/*
++	 * Under the GKI usb_driver port, calling usb_set_configuration() would
++	 * unbind all interfaces including stub_driver itself and deadlock
++	 * kthread_stop(stub_rx). The SET_CONFIGURATION control URB is still
++	 * forwarded to the device below.
++	 */
++	if (active == config) {
++		usbip_dbg_stub_rx("set_config #%d matches active config; skipping rebind\n",
++				  config);
++	} else {
++		dev_warn(&sdev->udev->dev,
++			 "usbip-host: SET_CONFIGURATION #%d differs from active #%d; skipping usb_set_configuration() to avoid self-unbind deadlock\n",
++			 config, active);
++	}
+ 	return 0;
+ }
+ 
+@@ -177,7 +194,7 @@ static void tweak_special_requests(struct urb *urb)
+ 
+ 	if (is_clear_halt_cmd(urb))
+ 		/* tweak clear_halt */
+-		 tweak_clear_halt_cmd(urb);
++		tweak_clear_halt_cmd(urb);
+ 
+ 	else if (is_set_interface_cmd(urb))
+ 		/* tweak set_interface */
+@@ -193,14 +210,6 @@ static void tweak_special_requests(struct urb *urb)
+ 		usbip_dbg_stub_rx("no need to tweak\n");
+ }
+ 
+-/*
+- * stub_recv_unlink() unlinks the URB by a call to usb_unlink_urb().
+- * By unlinking the urb asynchronously, stub_rx can continuously
+- * process coming urbs.  Even if the urb is unlinked, its completion
+- * handler will be called and stub_tx will send a return pdu.
+- *
+- * See also comments about unlinking strategy in vhci_hcd.c.
+- */
+ static int stub_recv_cmd_unlink(struct stub_device *sdev,
+ 				struct usbip_header *pdu)
+ {
+@@ -214,41 +223,11 @@ static int stub_recv_cmd_unlink(struct stub_device *sdev,
+ 		if (priv->seqnum != pdu->u.cmd_unlink.seqnum)
+ 			continue;
+ 
+-		/*
+-		 * This matched urb is not completed yet (i.e., be in
+-		 * flight in usb hcd hardware/driver). Now we are
+-		 * cancelling it. The unlinking flag means that we are
+-		 * now not going to return the normal result pdu of a
+-		 * submission request, but going to return a result pdu
+-		 * of the unlink request.
+-		 */
+ 		priv->unlinking = 1;
+-
+-		/*
+-		 * In the case that unlinking flag is on, prev->seqnum
+-		 * is changed from the seqnum of the cancelling urb to
+-		 * the seqnum of the unlink request. This will be used
+-		 * to make the result pdu of the unlink request.
+-		 */
+ 		priv->seqnum = pdu->base.seqnum;
+ 
+ 		spin_unlock_irqrestore(&sdev->priv_lock, flags);
+ 
+-		/*
+-		 * usb_unlink_urb() is now out of spinlocking to avoid
+-		 * spinlock recursion since stub_complete() is
+-		 * sometimes called in this context but not in the
+-		 * interrupt context.  If stub_complete() is executed
+-		 * before we call usb_unlink_urb(), usb_unlink_urb()
+-		 * will return an error value. In this case, stub_tx
+-		 * will return the result pdu of this unlink request
+-		 * though submission is completed and actual unlinking
+-		 * is not executed. OK?
+-		 */
+-		/* In the above case, urb->status is not -ECONNRESET,
+-		 * so a driver in a client host will know the failure
+-		 * of the unlink request ?
+-		 */
+ 		for (i = priv->completed_urbs; i < priv->num_urbs; i++) {
+ 			ret = usb_unlink_urb(priv->urbs[i]);
+ 			if (ret != -EINPROGRESS)
+@@ -263,12 +242,6 @@ static int stub_recv_cmd_unlink(struct stub_device *sdev,
+ 	usbip_dbg_stub_rx("seqnum %d is not pending\n",
+ 			  pdu->u.cmd_unlink.seqnum);
+ 
+-	/*
+-	 * The urb of the unlink target is not found in priv_init queue. It was
+-	 * already completed and its results is/was going to be sent by a
+-	 * CMD_RET pdu. In this case, usb_unlink_urb() is not needed. We only
+-	 * return the completeness of this unlink request to vhci_hcd.
+-	 */
+ 	stub_enqueue_ret_unlink(sdev, pdu->base.seqnum, 0);
+ 
+ 	spin_unlock_irqrestore(&sdev->priv_lock, flags);
+@@ -440,7 +413,7 @@ static void masking_bogus_flags(struct urb *urb)
+ 
+ static int stub_recv_xbuff(struct usbip_device *ud, struct stub_priv *priv)
+ {
+-	int ret;
++	int ret = 0;
+ 	int i;
+ 
+ 	for (i = 0; i < priv->num_urbs; i++) {
+@@ -461,7 +434,7 @@ static void stub_recv_cmd_submit(struct stub_device *sdev,
+ 	struct scatterlist *sgl = NULL, *sg;
+ 	void *buffer = NULL;
+ 	unsigned long long buf_len;
+-	int nents;
++	unsigned int nents = 0;
+ 	int num_urbs = 1;
+ 	int pipe = get_pipe(sdev, pdu);
+ 	int use_sg = pdu->u.cmd_submit.transfer_flags & URB_DMA_MAP_SG;
+@@ -472,11 +445,6 @@ static void stub_recv_cmd_submit(struct stub_device *sdev,
+ 	if (pipe == -1)
+ 		return;
+ 
+-	/*
+-	 * Smatch reported the error case where use_sg is true and buf_len is 0.
+-	 * In this case, It adds SDEV_EVENT_ERROR_MALLOC and stub_priv will be
+-	 * released by stub event handler and connection will be shut down.
+-	 */
+ 	priv = stub_priv_alloc(sdev, pdu);
+ 	if (!priv)
+ 		return;
+@@ -491,25 +459,12 @@ static void stub_recv_cmd_submit(struct stub_device *sdev,
+ 	/* allocate urb transfer buffer, if needed */
+ 	if (buf_len) {
+ 		if (use_sg) {
+-			sgl = sgl_alloc(buf_len, GFP_KERNEL, &nents);
++			sgl = stub_sgl_alloc(buf_len, GFP_KERNEL, &nents);
+ 			if (!sgl)
+ 				goto err_malloc;
+ 
+ 			/* Check if the server's HCD supports SG */
+ 			if (!udev->bus->sg_tablesize) {
+-				/*
+-				 * If the server's HCD doesn't support SG, break
+-				 * a single SG request into several URBs and map
+-				 * each SG list entry to corresponding URB
+-				 * buffer. The previously allocated SG list is
+-				 * stored in priv->sgl (If the server's HCD
+-				 * support SG, SG list is stored only in
+-				 * urb->sg) and it is used as an indicator that
+-				 * the server split single SG request into
+-				 * several URBs. Later, priv->sgl is used by
+-				 * stub_complete() and stub_send_ret_submit() to
+-				 * reassemble the divied URBs.
+-				 */
+ 				support_sg = 0;
+ 				num_urbs = nents;
+ 				priv->completed_urbs = 0;
+@@ -571,6 +526,7 @@ static void stub_recv_cmd_submit(struct stub_device *sdev,
+ 			priv->urbs[i]->transfer_buffer_length = sg->length;
+ 		}
+ 		priv->sgl = sgl;
++		priv->sgl_nents = nents;
+ 	}
+ 
+ 	for (i = 0; i < num_urbs; i++) {
+@@ -618,9 +574,10 @@ static void stub_recv_cmd_submit(struct stub_device *sdev,
+ 
+ err_urb:
+ 	kfree(priv->urbs);
++	priv->urbs = NULL;
+ err_urbs:
+ 	kfree(buffer);
+-	sgl_free(sgl);
++	stub_sgl_free(sgl, nents);
+ err_malloc:
+ 	usbip_event_add(ud, SDEV_EVENT_ERROR_MALLOC);
+ }
