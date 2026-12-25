@@ -186,6 +186,43 @@ func ListRemoteDevices(host string) ([]USBDevice, error) {
 	return devices, nil
 }
 
+// writeWireDevice serializes a USBDevice into the 312-byte USB/IP wire format.
+// If withInterfaces is true (OP_REP_DEVLIST), appends 4 bytes per interface.
+func writeWireDevice(w io.Writer, d USBDevice, withInterfaces bool) error {
+	var buf [wireDeviceBytes]byte
+	copy(buf[0:255], d.Path)
+	copy(buf[256:287], d.BusID)
+	binary.BigEndian.PutUint32(buf[288:292], d.BusNum)
+	binary.BigEndian.PutUint32(buf[292:296], d.DevNum)
+	binary.BigEndian.PutUint32(buf[296:300], d.Speed)
+	binary.BigEndian.PutUint16(buf[300:302], d.IDVendor)
+	binary.BigEndian.PutUint16(buf[302:304], d.IDProduct)
+	binary.BigEndian.PutUint16(buf[304:306], d.BCDDevice)
+	buf[306] = d.BDeviceClass
+	buf[307] = d.BDeviceSubClass
+	buf[308] = d.BDeviceProtocol
+	buf[309] = d.BConfigurationVal
+	buf[310] = d.BNumConfigs
+	buf[311] = d.BNumInterfaces
+
+	if _, err := w.Write(buf[:]); err != nil {
+		return fmt.Errorf("write device: %w", err)
+	}
+	if withInterfaces && len(d.Interfaces) > 0 {
+		ifBuf := make([]byte, len(d.Interfaces)*4)
+		for i, intf := range d.Interfaces {
+			off := i * 4
+			ifBuf[off] = intf.Class
+			ifBuf[off+1] = intf.SubClass
+			ifBuf[off+2] = intf.Protocol
+		}
+		if _, err := w.Write(ifBuf); err != nil {
+			return fmt.Errorf("write %d interfaces: %w", len(d.Interfaces), err)
+		}
+	}
+	return nil
+}
+
 // ImportRemoteDevice sends OP_REQ_IMPORT for busid and returns the open TCPConn and device metadata.
 // Caller owns the returned TCPConn on success.
 func ImportRemoteDevice(host, busid string) (*net.TCPConn, USBDevice, error) {

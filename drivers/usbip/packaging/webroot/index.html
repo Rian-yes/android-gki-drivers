@@ -2,213 +2,1489 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-<title>GKI USB/IP Client</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<title>USB/IP Studio</title>
 <style>
-  :root { --bg:#0f1117; --card:#181c26; --border:#2a3142; --text:#e6edf3; --muted:#8b949e; --accent:#3b82f6; --ok:#22c55e; --warn:#f59e0b; --err:#ef4444; }
-  * { box-sizing:border-box; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
-  body { margin:0; padding:16px; background:var(--bg); color:var(--text); }
-  h1 { font-size:1.25rem; margin:0 0 4px; }
-  .sub { color:var(--muted); font-size:0.85rem; margin-bottom:14px; }
-  .card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:14px; margin-bottom:14px; }
-  .card h2 { font-size:0.95rem; margin:0 0 10px; color:#cbd5e1; }
-  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
-  .pill { display:inline-block; padding:4px 10px; border-radius:999px; font-size:0.78rem; font-weight:600; background:#232938; }
-  .pill.ok { background:rgba(34,197,94,.18); color:#4ade80; }
-  .pill.warn { background:rgba(245,158,11,.18); color:#fbbf24; }
-  .pill.err { background:rgba(239,68,68,.18); color:#f87171; }
-  input[type=text] { font-family:monospace; font-size:0.95rem; padding:9px 11px; background:#0b0e14; border:1px solid var(--border); border-radius:10px; color:var(--text); flex:1; min-width:140px; }
-  button { border:1px solid var(--border); background:#222836; color:var(--text); padding:9px 13px; border-radius:10px; font-size:0.86rem; cursor:pointer; }
-  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
-  button.danger { background:rgba(239,68,68,.18); border-color:var(--err); color:#fca5a5; }
-  .dev-item { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:10px; background:#0b0e14; border:1px solid var(--border); border-radius:10px; margin-top:8px; }
-  .dev-info { font-size:0.84rem; }
-  .dev-info b { font-family:monospace; color:#93c5fd; }
-  pre { background:#0b0e14; border:1px solid var(--border); border-radius:10px; padding:10px; font-size:0.78rem; overflow-x:auto; white-space:pre-wrap; margin:8px 0 0; color:#cbd5e1; }
-  label.chk { display:flex; align-items:center; gap:6px; font-size:0.84rem; color:var(--muted); margin-top:8px; }
+  /* Material Design 3 (Material You) Tonal Color System — Offline-Safe */
+  :root {
+    --md-font: "Roboto", "Google Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --md-mono: "JetBrains Mono", "Roboto Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+    /* Light Scheme (Default) */
+    --md-primary: #0b57d0;
+    --md-on-primary: #ffffff;
+    --md-primary-container: #d3e3fd;
+    --md-on-primary-container: #041e49;
+
+    --md-host: #006a60;
+    --md-on-host: #ffffff;
+    --md-host-container: #9ef2e4;
+    --md-on-host-container: #00201c;
+
+    --md-warn: #8a5000;
+    --md-warn-container: #ffddb3;
+    --md-on-warn-container: #2c1600;
+
+    --md-error: #b3261e;
+    --md-error-container: #f9dedc;
+    --md-on-error-container: #410e0b;
+
+    --md-surface: #f7f9fc;
+    --md-surface-dim: #eef2f6;
+    --md-surface-container-lowest: #ffffff;
+    --md-surface-container-low: #f1f4f9;
+    --md-surface-container: #e9eef6;
+    --md-surface-container-high: #e1e6ef;
+    --md-surface-container-highest: #d7dde8;
+
+    --md-on-surface: #1a1c20;
+    --md-on-surface-variant: #44474f;
+    --md-outline: #74777f;
+    --md-outline-variant: #c4c7d0;
+
+    --md-shadow: 0 1px 3px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.05);
+    --md-nav-bg: rgba(241, 244, 249, 0.94);
+    --md-radius-xl: 24px;
+    --md-radius-lg: 20px;
+    --md-radius-md: 14px;
+    --md-radius-pill: 999px;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --md-primary: #a8c7fa;
+      --md-on-primary: #062e6f;
+      --md-primary-container: #0842a0;
+      --md-on-primary-container: #d3e3fd;
+
+      --md-host: #78d8c9;
+      --md-on-host: #003731;
+      --md-host-container: #005048;
+      --md-on-host-container: #9ef2e4;
+
+      --md-warn: #ffb95a;
+      --md-warn-container: #633b00;
+      --md-on-warn-container: #ffddb3;
+
+      --md-error: #f2b8b5;
+      --md-error-container: #8c1d18;
+      --md-on-error-container: #f9dedc;
+
+      --md-surface: #101318;
+      --md-surface-dim: #0b0e12;
+      --md-surface-container-lowest: #0d1015;
+      --md-surface-container-low: #171b22;
+      --md-surface-container: #1d222b;
+      --md-surface-container-high: #262c37;
+      --md-surface-container-highest: #303744;
+
+      --md-on-surface: #e3e6ed;
+      --md-on-surface-variant: #c1c6d2;
+      --md-outline: #8b919d;
+      --md-outline-variant: #3f4552;
+
+      --md-shadow: 0 2px 6px rgba(0,0,0,.35);
+      --md-nav-bg: rgba(23, 27, 34, 0.94);
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --md-primary: #a8c7fa;
+    --md-on-primary: #062e6f;
+    --md-primary-container: #0842a0;
+    --md-on-primary-container: #d3e3fd;
+
+    --md-host: #78d8c9;
+    --md-on-host: #003731;
+    --md-host-container: #005048;
+    --md-on-host-container: #9ef2e4;
+
+    --md-warn: #ffb95a;
+    --md-warn-container: #633b00;
+    --md-on-warn-container: #ffddb3;
+
+    --md-error: #f2b8b5;
+    --md-error-container: #8c1d18;
+    --md-on-error-container: #f9dedc;
+
+    --md-surface: #101318;
+    --md-surface-dim: #0b0e12;
+    --md-surface-container-lowest: #0d1015;
+    --md-surface-container-low: #171b22;
+    --md-surface-container: #1d222b;
+    --md-surface-container-high: #262c37;
+    --md-surface-container-highest: #303744;
+
+    --md-on-surface: #e3e6ed;
+    --md-on-surface-variant: #c1c6d2;
+    --md-outline: #8b919d;
+    --md-outline-variant: #3f4552;
+
+    --md-shadow: 0 2px 6px rgba(0,0,0,.35);
+    --md-nav-bg: rgba(23, 27, 34, 0.94);
+  }
+
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--md-surface);
+    color: var(--md-on-surface);
+    font-family: var(--md-font);
+    font-size: 14px;
+    line-height: 1.45;
+    overscroll-behavior-y: none;
+  }
+
+  /* Top App Bar (M3 Small/Center-Aligned Hybrid) */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 16px;
+    background: var(--md-surface);
+    border-bottom: 1px solid color-mix(in srgb, var(--md-outline-variant) 55%, transparent);
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .brand-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 12px;
+    display: grid;
+    place-items: center;
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+    flex-shrink: 0;
+  }
+  .brand-title {
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 1.15;
+  }
+  .brand-sub {
+    font-size: 11px;
+    color: var(--md-on-surface-variant);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 190px;
+  }
+  .topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .live-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: var(--md-radius-pill);
+    background: var(--md-surface-container-high);
+    color: var(--md-on-surface);
+    border: none;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .live-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--md-host);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--md-host) 60%, transparent);
+    animation: pulse 2s infinite;
+  }
+  .live-dot.paused {
+    background: var(--md-outline);
+    animation: none;
+  }
+  @keyframes pulse {
+    0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--md-host) 55%, transparent); }
+    70% { box-shadow: 0 0 0 6px transparent; }
+    100% { box-shadow: 0 0 0 0 transparent; }
+  }
+  .icon-btn {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    border: none;
+    background: transparent;
+    color: var(--md-on-surface-variant);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    transition: background .15s;
+  }
+  .icon-btn:hover, .icon-btn:active {
+    background: var(--md-surface-container-high);
+  }
+
+  /* Page container */
+  main {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 14px 14px 96px;
+  }
+  .page { display: none; animation: fadeUp .18s ease-out; }
+  .page.active { display: block; }
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Banner */
+  .banner {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 14px;
+    border-radius: var(--md-radius-md);
+    background: var(--md-warn-container);
+    color: var(--md-on-warn-container);
+    font-size: 12.5px;
+    margin-bottom: 12px;
+  }
+  .banner.hidden { display: none; }
+
+  /* M3 Cards */
+  .card {
+    background: var(--md-surface-container-low);
+    border-radius: var(--md-radius-lg);
+    padding: 16px;
+    margin-bottom: 12px;
+    box-shadow: var(--md-shadow);
+    border: 1px solid color-mix(in srgb, var(--md-outline-variant) 40%, transparent);
+  }
+  .card.hero-client {
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+    border-color: transparent;
+  }
+  .card.hero-host {
+    background: var(--md-host-container);
+    color: var(--md-on-host-container);
+    border-color: transparent;
+  }
+  .card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .card-title {
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.005em;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+  }
+  .card-sub {
+    font-size: 12.5px;
+    color: var(--md-on-surface-variant);
+    margin: 2px 0 0;
+  }
+  .hero-client .card-sub, .hero-host .card-sub {
+    color: inherit;
+    opacity: .86;
+  }
+
+  /* Grid helpers */
+  .grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  @media (max-width: 390px) {
+    .grid-2 { grid-template-columns: 1fr; }
+  }
+  .mode-tile {
+    border: none;
+    text-align: left;
+    padding: 14px;
+    border-radius: var(--md-radius-lg);
+    background: var(--md-surface-container);
+    color: var(--md-on-surface);
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    transition: transform .12s, background .15s;
+    box-shadow: var(--md-shadow);
+  }
+  .mode-tile:active { transform: scale(.985); }
+  .mode-tile.client { background: var(--md-primary-container); color: var(--md-on-primary-container); }
+  .mode-tile.host { background: var(--md-host-container); color: var(--md-on-host-container); }
+  .mode-tile-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .mode-tile .big {
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
+  }
+  .mode-tile .label {
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .mode-tile .hint {
+    font-size: 11.5px;
+    opacity: .82;
+  }
+
+  /* Chips & Status Pills */
+  .chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 11px;
+    border-radius: var(--md-radius-pill);
+    font-size: 12px;
+    font-weight: 500;
+    background: var(--md-surface-container-high);
+    color: var(--md-on-surface);
+  }
+  .chip.ok { background: var(--md-host-container); color: var(--md-on-host-container); }
+  .chip.client { background: var(--md-primary-container); color: var(--md-on-primary-container); }
+  .chip.warn { background: var(--md-warn-container); color: var(--md-on-warn-container); }
+  .chip.err { background: var(--md-error-container); color: var(--md-on-error-container); }
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: .85;
+  }
+
+  /* Live Metrics Row */
+  .metrics {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .metric {
+    background: var(--md-surface-container);
+    border-radius: var(--md-radius-md);
+    padding: 10px;
+  }
+  .metric-val {
+    font-size: 16px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+  }
+  .metric-lbl {
+    font-size: 11px;
+    color: var(--md-on-surface-variant);
+    margin-top: 2px;
+  }
+  .spark-wrap {
+    background: var(--md-surface-container);
+    border-radius: var(--md-radius-md);
+    padding: 10px 10px 6px;
+  }
+  .spark-legend {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--md-on-surface-variant);
+    margin-bottom: 4px;
+  }
+  .spark-legend b { font-weight: 600; color: var(--md-on-surface); }
+  svg.spark { width: 100%; height: 58px; display: block; }
+
+  /* M3 Buttons */
+  .btn-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border: none;
+    border-radius: var(--md-radius-pill);
+    padding: 10px 16px;
+    font-family: var(--md-font);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity .15s, transform .1s, background .15s;
+    white-space: nowrap;
+  }
+  .btn:active { transform: scale(.97); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn.filled { background: var(--md-primary); color: var(--md-on-primary); }
+  .btn.host { background: var(--md-host); color: var(--md-on-host); }
+  .btn.tonal { background: var(--md-surface-container-highest); color: var(--md-on-surface); }
+  .btn.outlined {
+    background: transparent;
+    color: var(--md-on-surface);
+    border: 1px solid var(--md-outline);
+  }
+  .btn.danger { background: var(--md-error-container); color: var(--md-on-error-container); }
+  .btn.sm { padding: 7px 12px; font-size: 12px; }
+
+  /* M3 Text Field */
+  .field-row { display: flex; gap: 8px; align-items: stretch; }
+  .input {
+    flex: 1;
+    min-width: 0;
+    padding: 11px 14px;
+    border-radius: var(--md-radius-md);
+    border: 1px solid var(--md-outline-variant);
+    background: var(--md-surface-container-lowest);
+    color: var(--md-on-surface);
+    font-family: var(--md-mono);
+    font-size: 13.5px;
+    outline: none;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  .input:focus {
+    border-color: var(--md-primary);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--md-primary) 22%, transparent);
+  }
+
+  /* M3 Switch */
+  .switch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 6px 0;
+  }
+  .switch {
+    position: relative;
+    width: 52px;
+    height: 32px;
+    flex-shrink: 0;
+  }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute;
+    inset: 0;
+    border-radius: var(--md-radius-pill);
+    background: var(--md-surface-container-highest);
+    border: 2px solid var(--md-outline);
+    cursor: pointer;
+    transition: background .2s, border-color .2s;
+  }
+  .slider::before {
+    content: "";
+    position: absolute;
+    width: 16px;
+    height: 16px;
+    left: 6px;
+    top: 6px;
+    border-radius: 50%;
+    background: var(--md-outline);
+    transition: transform .2s, width .15s, height .15s, background .2s, top .15s, left .15s;
+  }
+  .switch input:checked + .slider {
+    background: var(--md-host);
+    border-color: var(--md-host);
+  }
+  .switch input:checked + .slider::before {
+    background: var(--md-on-host);
+    width: 22px;
+    height: 22px;
+    top: 3px;
+    left: 3px;
+    transform: translateX(20px);
+  }
+  .switch.client-sw input:checked + .slider {
+    background: var(--md-primary);
+    border-color: var(--md-primary);
+  }
+  .switch.client-sw input:checked + .slider::before {
+    background: var(--md-on-primary);
+  }
+
+  /* Progress Bars (HS / SS Virtual Ports) */
+  .bar-row { margin-top: 8px; }
+  .bar-meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    margin-bottom: 4px;
+    color: var(--md-on-surface-variant);
+  }
+  .bar-track {
+    height: 8px;
+    border-radius: var(--md-radius-pill);
+    background: var(--md-surface-container-highest);
+    overflow: hidden;
+  }
+  .bar-fill {
+    height: 100%;
+    border-radius: var(--md-radius-pill);
+    background: var(--md-primary);
+    transition: width .25s ease;
+  }
+  .bar-fill.ss { background: var(--md-host); }
+
+  /* Device List Items */
+  .list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+  .item {
+    background: var(--md-surface-container);
+    border-radius: var(--md-radius-md);
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .item-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .item-lead {
+    display: flex;
+    gap: 10px;
+    min-width: 0;
+  }
+  .item-avatar {
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
+    display: grid;
+    place-items: center;
+    background: var(--md-surface-container-highest);
+    color: var(--md-on-surface);
+    flex-shrink: 0;
+  }
+  .item-avatar.client { background: var(--md-primary-container); color: var(--md-on-primary-container); }
+  .item-avatar.host { background: var(--md-host-container); color: var(--md-on-host-container); }
+  .item-name {
+    font-size: 13.5px;
+    font-weight: 600;
+    word-break: break-word;
+  }
+  .item-meta {
+    font-size: 11.5px;
+    color: var(--md-on-surface-variant);
+    margin-top: 2px;
+  }
+  .mono { font-family: var(--md-mono); }
+
+  /* Copy command box */
+  .cmd-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: var(--md-surface-container-lowest);
+    border: 1px solid color-mix(in srgb, var(--md-outline-variant) 55%, transparent);
+    font-family: var(--md-mono);
+    font-size: 11.5px;
+    overflow-x: auto;
+  }
+  .cmd-box code { white-space: nowrap; }
+
+  /* Collapsible details */
+  details {
+    margin-top: 10px;
+    border-radius: var(--md-radius-md);
+    background: var(--md-surface-container);
+    padding: 8px 12px;
+  }
+  details summary {
+    cursor: pointer;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--md-on-surface-variant);
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  details summary::-webkit-details-marker { display: none; }
+  details[open] summary { margin-bottom: 8px; color: var(--md-on-surface); }
+
+  /* Log viewer */
+  .log-seg {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    border-radius: var(--md-radius-pill);
+    border: 1px solid var(--md-outline-variant);
+    overflow: hidden;
+    margin-bottom: 10px;
+  }
+  .log-seg button {
+    border: none;
+    background: transparent;
+    color: var(--md-on-surface-variant);
+    padding: 8px 6px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .log-seg button.active {
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+  }
+  pre.terminal {
+    margin: 0;
+    padding: 12px;
+    border-radius: var(--md-radius-md);
+    background: var(--md-surface-container-lowest);
+    border: 1px solid color-mix(in srgb, var(--md-outline-variant) 50%, transparent);
+    font-family: var(--md-mono);
+    font-size: 11px;
+    line-height: 1.5;
+    max-height: 55vh;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+    color: var(--md-on-surface);
+  }
+
+  /* Empty state */
+  .empty {
+    text-align: center;
+    padding: 18px 12px;
+    color: var(--md-on-surface-variant);
+    font-size: 12.5px;
+  }
+
+  /* M3 Bottom Navigation Bar */
+  nav.bottom-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    padding: 8px 6px max(10px, env(safe-area-inset-bottom));
+    background: var(--md-nav-bg);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-top: 1px solid color-mix(in srgb, var(--md-outline-variant) 45%, transparent);
+  }
+  .nav-item {
+    border: none;
+    background: transparent;
+    color: var(--md-on-surface-variant);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    cursor: pointer;
+    padding: 2px 0;
+    font-family: var(--md-font);
+  }
+  .nav-pill {
+    width: 58px;
+    height: 30px;
+    border-radius: var(--md-radius-pill);
+    display: grid;
+    place-items: center;
+    transition: background .18s;
+  }
+  .nav-item.active { color: var(--md-on-surface); }
+  .nav-item.active .nav-pill {
+    background: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+  }
+  .nav-item[data-tab="host"].active .nav-pill {
+    background: var(--md-host-container);
+    color: var(--md-on-host-container);
+  }
+  .nav-lbl { font-size: 11px; font-weight: 600; }
+
+  /* M3 Snackbar */
+  #snackbar {
+    position: fixed;
+    left: 14px;
+    right: 14px;
+    bottom: 80px;
+    z-index: 50;
+    max-width: 680px;
+    margin: 0 auto;
+    padding: 12px 16px;
+    border-radius: var(--md-radius-md);
+    background: var(--md-on-surface);
+    color: var(--md-surface);
+    font-size: 13px;
+    font-weight: 500;
+    box-shadow: 0 4px 16px rgba(0,0,0,.28);
+    transform: translateY(20px);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .2s, transform .2s;
+  }
+  #snackbar.show {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  #snackbar.err {
+    background: var(--md-error);
+    color: #fff;
+  }
+
+  .steps-list {
+    margin: 4px 0 0;
+    padding-left: 18px;
+    font-size: 12.5px;
+    color: var(--md-on-surface-variant);
+  }
+  .steps-list li { margin: 5px 0; }
 </style>
 </head>
 <body>
-  <h1>GKI USB/IP Client</h1>
-  <div class="sub">Connect Windows USB devices (<code>usbipd-win</code>) to Android</div>
 
-  <div class="card">
-    <h2>Kernel &amp; Module Status</h2>
-    <div class="row" style="margin-bottom:10px;">
-      <span id="modPill" class="pill">Checking...</span>
-      <span id="portPill" class="pill">Ports: ?</span>
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-icon" aria-hidden="true">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="18" r="2"/><path d="M12 16V4"/><path d="m9 7 3-3 3 3"/>
+        <path d="M12 12l5-3V7"/><rect x="15.5" y="4.5" width="3" height="3" rx=".5"/>
+        <path d="M12 13l-5-3V8"/><circle cx="7" cy="6.5" r="1.5"/>
+      </svg>
     </div>
-    <div class="row">
-      <button onclick="refreshAll()">Refresh</button>
-      <button onclick="loadModules()">Load .ko Modules</button>
-    </div>
-  </div>
-
-  <div class="card">
-    <h2>Windows USB/IP Server</h2>
-    <div class="row">
-      <input id="hostInput" type="text" placeholder="192.168.1.6 (or host:3240)">
-      <button class="primary" onclick="scanRemote()">List Devices</button>
-    </div>
-    <div id="remoteList"></div>
-    <div class="row" style="margin-top:10px;">
-      <input id="busidInput" type="text" placeholder="Manual busid (e.g. 1-4)">
-      <button onclick="attachManual()">Attach Manual</button>
+    <div>
+      <div class="brand-title">USB/IP Studio</div>
+      <div class="brand-sub" id="kernelSub">Detecting kernel...</div>
     </div>
   </div>
+  <div class="topbar-actions">
+    <button class="live-chip" id="liveBtn" onclick="toggleLive()" title="Pause or resume live updates">
+      <span class="live-dot" id="liveDot"></span>
+      <span id="liveTxt">Live</span>
+    </button>
+    <button class="icon-btn" onclick="toggleTheme()" title="Toggle light / dark theme" aria-label="Toggle theme">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m-7.07-14.93 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2m-14.93 7.07 1.41-1.41m11.32-11.32 1.41-1.41"/>
+      </svg>
+    </button>
+  </div>
+</header>
 
-  <div class="card">
-    <h2>Active Attached Ports</h2>
-    <div id="activePorts"><div class="sub" style="margin:0;">Loading...</div></div>
+<main>
+  <div id="envBanner" class="banner hidden">
+    <span>Preview mode — open inside <b>KernelSU Manager</b> WebUI to control drivers and view live device readings.</span>
   </div>
 
-  <div class="card">
-    <h2>Storage Quick Mount</h2>
-    <div class="sub" style="margin-bottom:8px;">Mounts attached USB/IP drives to <code>/sdcard/USB_Drives/&lt;Label&gt;</code> (visible to all Android apps).</div>
-    <div id="usbipDrivesList"><div class="sub" style="margin:0;">Scanning...</div></div>
-    <div class="row" style="margin-top:10px;">
-      <input id="blkInput" type="text" placeholder="Manual block dev (e.g. /dev/block/sdf1)">
-      <button onclick="mountManual()">Mount</button>
-      <button class="danger" onclick="umountBlk()">Unmount All</button>
+  <!-- TAB 1: OVERVIEW -->
+  <section class="page active" id="page-overview">
+    <div class="grid-2" style="margin-bottom:12px;">
+      <button class="mode-tile client" onclick="switchTab('client')">
+        <div class="mode-tile-top">
+          <span class="label">Receive (Client)</span>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14m0 0-5-5m5 5 5-5"/></svg>
+        </div>
+        <div class="big" id="ovClientCount">0</div>
+        <div class="hint">PC &rarr; Phone attached devices</div>
+      </button>
+      <button class="mode-tile host" onclick="switchTab('host')">
+        <div class="mode-tile-top">
+          <span class="label">Share (Host)</span>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 19V5m0 0-5 5m5-5 5 5"/></svg>
+        </div>
+        <div class="big" id="ovHostCount">0</div>
+        <div class="hint">Phone OTG &rarr; PC shared devices</div>
+      </button>
     </div>
-    <label class="chk"><input id="roChk" type="checkbox" checked> Read-only (<code>-o ro</code>, safest over Wi-Fi)</label>
-  </div>
 
-  <div class="card">
-    <h2>Output Log</h2>
-    <pre id="logOut">Ready.</pre>
-  </div>
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">System Health</h2>
+        <span class="chip" id="ovServerBadge">Server stopped</span>
+      </div>
+      <div class="chip-row" style="margin-bottom:12px;">
+        <span class="chip" id="chipCore"><span class="dot"></span>Core</span>
+        <span class="chip" id="chipClient"><span class="dot"></span>Client (vhci)</span>
+        <span class="chip" id="chipHost"><span class="dot"></span>Host (stub)</span>
+        <span class="chip" id="chipDaemon"><span class="dot"></span>Server :3240</span>
+      </div>
+      <div class="btn-row">
+        <button class="btn filled sm" onclick="loadAllModules()">Load Drivers</button>
+        <button class="btn tonal sm" id="ovDaemonBtn" onclick="toggleDaemon()">Start Host Server</button>
+        <button class="btn outlined sm" onclick="refreshNow()">Refresh</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">Live Network Readings</h2>
+        <span class="mono" style="font-size:11.5px;color:var(--md-on-surface-variant);" id="netIface">&mdash;</span>
+      </div>
+      <div class="metrics">
+        <div class="metric">
+          <div class="metric-val" id="mRxRate">0 B/s</div>
+          <div class="metric-lbl">Download (Rx)</div>
+        </div>
+        <div class="metric">
+          <div class="metric-val" id="mTxRate">0 B/s</div>
+          <div class="metric-lbl">Upload (Tx)</div>
+        </div>
+        <div class="metric">
+          <div class="metric-val" id="mPeers">0</div>
+          <div class="metric-lbl">PC Peers (:3240)</div>
+        </div>
+      </div>
+      <div class="spark-wrap">
+        <div class="spark-legend">
+          <span><b style="color:var(--md-primary);">&#9644;</b> Rx &nbsp; <b style="color:var(--md-host);">&#9644;</b> Tx</span>
+          <span id="sparkPeak">Peak: 0 B/s</span>
+        </div>
+        <svg class="spark" id="sparkSvg" viewBox="0 0 300 58" preserveAspectRatio="none"></svg>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 class="card-title" style="margin-bottom:6px;">How It Works</h2>
+      <p class="card-sub">
+        <b>Receive Mode (Client):</b> Use USB drives, keyboards, mice, or adapters plugged into your Windows/Linux PC directly on this phone over Wi-Fi.<br><br>
+        <b>Share Mode (Host):</b> Plug an external USB device into this phone's USB-C OTG port and let your PC access it over Wi-Fi as if plugged in directly.
+      </p>
+    </div>
+  </section>
+
+  <!-- TAB 2: CLIENT (RECEIVE) -->
+  <section class="page" id="page-client">
+    <div class="card hero-client">
+      <div class="card-header" style="margin-bottom:4px;">
+        <h2 class="card-title">Receive USB from PC</h2>
+        <span class="chip" id="clModBadge" style="background:rgba(255,255,255,.22);color:inherit;">Checking</span>
+      </div>
+      <p class="card-sub">Connect to <code class="mono">usbipd-win</code> or Linux <code class="mono">usbipd</code> over Wi-Fi and use remote USB devices on Android.</p>
+    </div>
+
+    <div class="card">
+      <h2 class="card-title" style="margin-bottom:10px;">Remote PC Server</h2>
+      <div class="field-row">
+        <input class="input" id="hostInput" type="text" placeholder="192.168.1.6 or host:3240" inputmode="url">
+        <button class="btn filled" onclick="scanRemote()">Scan</button>
+      </div>
+      <div id="remoteList" class="list"></div>
+      <details>
+        <summary><span>Manual BusID attach</span><span>&#9662;</span></summary>
+        <div class="field-row">
+          <input class="input" id="manualBusInput" type="text" placeholder="e.g. 1-4">
+          <button class="btn tonal" onclick="attachManual()">Attach</button>
+        </div>
+      </details>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">Virtual Ports (Live)</h2>
+        <span class="chip client" id="clPortSummary">0 active</span>
+      </div>
+      <div class="bar-row">
+        <div class="bar-meta"><span>High-Speed (USB 2.0)</span><span class="mono" id="hsLabel">0 / 8</span></div>
+        <div class="bar-track"><div class="bar-fill" id="hsBar" style="width:0%"></div></div>
+      </div>
+      <div class="bar-row">
+        <div class="bar-meta"><span>SuperSpeed (USB 3.0)</span><span class="mono" id="ssLabel">0 / 8</span></div>
+        <div class="bar-track"><div class="bar-fill ss" id="ssBar" style="width:0%"></div></div>
+      </div>
+      <div id="activePorts" class="list"><div class="empty">No remote USB devices attached.</div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">USB Storage Quick Mount</h2>
+        <button class="btn outlined sm" onclick="refreshDrives()">Rescan</button>
+      </div>
+      <p class="card-sub" style="margin-bottom:8px;">Mounts attached drives to <code class="mono">/sdcard/USB_Drives/&lt;Label&gt;</code> for all apps.</p>
+      <div class="switch-row">
+        <div>
+          <div style="font-weight:600;font-size:13px;">Read-only (recommended)</div>
+          <div class="card-sub" style="margin:0;">Protects your filesystem if Wi-Fi drops</div>
+        </div>
+        <label class="switch client-sw"><input type="checkbox" id="roChk" checked><span class="slider"></span></label>
+      </div>
+      <div id="drivesList" class="list"><div class="empty">No USB/IP storage partitions detected.</div></div>
+      <div class="btn-row" style="margin-top:10px;">
+        <button class="btn danger sm" onclick="umountAll()">Unmount All Drives</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: HOST (SHARE) -->
+  <section class="page" id="page-host">
+    <div class="card hero-host">
+      <div class="card-header" style="margin-bottom:4px;">
+        <h2 class="card-title">Share Phone OTG USB to PC</h2>
+        <span class="chip" id="hostDrvBadge" style="background:rgba(255,255,255,.22);color:inherit;">Checking</span>
+      </div>
+      <p class="card-sub">Turn this phone into a USB/IP server so Windows or Linux can attach devices plugged into its USB-C OTG port.</p>
+    </div>
+
+    <div class="card">
+      <div class="switch-row">
+        <div>
+          <div style="font-weight:600;font-size:14.5px;">USB/IP Host Server (TCP :3240)</div>
+          <div class="card-sub" id="daemonMeta" style="margin:0;">Stopped</div>
+        </div>
+        <label class="switch"><input type="checkbox" id="daemonSwitch" onchange="onDaemonSwitch(this.checked)"><span class="slider"></span></label>
+      </div>
+      <div class="switch-row" style="border-top:1px solid color-mix(in srgb, var(--md-outline-variant) 45%, transparent);margin-top:6px;padding-top:10px;">
+        <div>
+          <div style="font-weight:600;font-size:13px;">Auto-start server on boot</div>
+          <div class="card-sub" style="margin:0;">Opens port 3240 automatically after reboot</div>
+        </div>
+        <label class="switch"><input type="checkbox" id="autoStartSwitch" onchange="onAutoStartSwitch(this.checked)"><span class="slider"></span></label>
+      </div>
+
+      <div class="metrics" style="margin-top:10px;margin-bottom:8px;">
+        <div class="metric">
+          <div class="metric-val" id="hUptime">&mdash;</div>
+          <div class="metric-lbl">Uptime</div>
+        </div>
+        <div class="metric">
+          <div class="metric-val" id="hRequests">0</div>
+          <div class="metric-lbl">Requests</div>
+        </div>
+        <div class="metric">
+          <div class="metric-val" id="hImports">0</div>
+          <div class="metric-lbl">Imports</div>
+        </div>
+      </div>
+
+      <div class="cmd-box" id="phoneIpBox">
+        <code id="phoneIpTxt">Phone IP: detecting...</code>
+        <button class="btn tonal sm" onclick="copyText(primaryIP())">Copy IP</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">External OTG Devices</h2>
+        <button class="btn danger sm" onclick="unshareAll()">Stop All</button>
+      </div>
+      <p class="card-sub">Only external USB devices connected to your OTG port appear here (internal phone hardware cannot be shared).</p>
+      <div id="hostDevList" class="list"><div class="empty">Plug a USB device into the OTG port to share it.</div></div>
+    </div>
+
+    <div class="card">
+      <details open style="margin-top:0;background:transparent;padding:0;">
+        <summary><span>How to connect from Windows / Linux</span><span>&#9662;</span></summary>
+        <ol class="steps-list">
+          <li>Turn on <b>USB/IP Host Server</b> above.</li>
+          <li>Plug your USB device into Android's USB-C OTG port and tap <b>Share</b> on it.</li>
+          <li>On your PC (with <code class="mono">usbip-win2</code> or Linux <code class="mono">usbip</code>): run the copied <code class="mono">usbip attach -r &lt;phone-ip&gt; -b &lt;busid&gt;</code> command.</li>
+        </ol>
+      </details>
+    </div>
+  </section>
+
+  <!-- TAB 4: LOGS -->
+  <section class="page" id="page-logs">
+    <div class="card">
+      <div class="log-seg" role="tablist">
+        <button class="active" data-log="daemon" onclick="selectLog('daemon')">Server</button>
+        <button data-log="load" onclick="selectLog('load')">Boot / Load</button>
+        <button data-log="dmesg" onclick="selectLog('dmesg')">Kernel</button>
+      </div>
+      <div class="btn-row" style="margin-bottom:10px;">
+        <button class="btn tonal sm" onclick="refreshLogs()">Refresh</button>
+        <button class="btn outlined sm" onclick="copyCurrentLog()">Copy</button>
+        <button class="btn danger sm" onclick="clearCurrentLog()">Clear</button>
+      </div>
+      <pre class="terminal" id="logTerm">Loading logs...</pre>
+    </div>
+  </section>
+</main>
+
+<nav class="bottom-nav" role="navigation" aria-label="Primary">
+  <button class="nav-item active" data-tab="overview" onclick="switchTab('overview')">
+    <div class="nav-pill">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+    </div>
+    <span class="nav-lbl">Overview</span>
+  </button>
+  <button class="nav-item" data-tab="client" onclick="switchTab('client')">
+    <div class="nav-pill">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+    </div>
+    <span class="nav-lbl">Receive</span>
+  </button>
+  <button class="nav-item" data-tab="host" onclick="switchTab('host')">
+    <div class="nav-pill">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3m0 0-4 4m4-4 4 4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+    </div>
+    <span class="nav-lbl">Share</span>
+  </button>
+  <button class="nav-item" data-tab="logs" onclick="switchTab('logs')">
+    <div class="nav-pill">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+    </div>
+    <span class="nav-lbl">Logs</span>
+  </button>
+</nav>
+
+<div id="snackbar" role="status" aria-live="polite"></div>
 
 <script>
-const CONF = "/data/local/tmp/usbip_host.conf";
-const MNT_ROOT = "/data/media/0/USB_Drives";
+const CONF_HOST = "/data/local/tmp/usbip_host.conf";
+const CONF_AUTO = "/data/local/tmp/usbip_autostart_host";
+const MNT_ROOT  = "/data/media/0/USB_Drives";
+const PID_FILE  = "/data/local/tmp/usbipd.pid";
+const LOG_FILE  = "/data/local/tmp/usbipd.log";
+const MAX_HIST  = 24;
 
-function ksuExec(cmd) {
-  return new Promise((resolve) => {
-    if (typeof ksu !== "undefined" && typeof ksu.exec === "function") {
-      const cb = "cb_" + Math.random().toString(36).slice(2);
-      window[cb] = (code, stdout, stderr) => {
-        delete window[cb];
-        resolve({ code, stdout: stdout || "", stderr: stderr || "" });
-      };
-      ksu.exec(cmd, "{}", cb);
-    } else {
-      resolve({ code: 1, stdout: "", stderr: "KernelSU WebUI API (ksu.exec) not available" });
-    }
-  });
-}
+let currentTab = "overview";
+let currentLog = "daemon";
+let liveEnabled = true;
+let pollInFlight = false;
+let lastSnap = null;
+let prevNet = null;
+let prevTs = 0;
+let rxHist = [];
+let txHist = [];
+let kernelLogCache = "";
+let snackTimer = null;
 
-function log(msg) {
-  document.getElementById("logOut").textContent = msg;
-}
-
-function findBinCmd() {
-  return 'BIN=$(command -v usbip || ls /data/adb/modules/gki_usbip_*/bin/usbip /data/vendor/fw/usbip 2>/dev/null | head -n1)';
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[c]));
 }
 
 function shQuote(s) {
   return "'" + String(s).replace(/'/g, "'\\''") + "'";
 }
 
-async function refreshAll() {
+function findBinCmd() {
+  return 'BIN=$(command -v usbip || ls /data/adb/modules/gki_usbip_*/bin/usbip /data/vendor/fw/usbip 2>/dev/null | head -n1)';
+}
+
+function hasKsu() {
+  return typeof ksu !== "undefined" && typeof ksu.exec === "function";
+}
+
+function ksuExec(cmd) {
+  return new Promise((resolve) => {
+    if (!hasKsu()) {
+      resolve({ code: 127, stdout: "", stderr: "KernelSU WebUI API unavailable" });
+      return;
+    }
+    const cb = "cb_" + Math.random().toString(36).slice(2);
+    window[cb] = (code, stdout, stderr) => {
+      delete window[cb];
+      resolve({ code, stdout: stdout || "", stderr: stderr || "" });
+    };
+    ksu.exec(cmd, "{}", cb);
+  });
+}
+
+function toast(msg, isErr) {
+  const el = document.getElementById("snackbar");
+  el.textContent = msg;
+  el.className = "show" + (isErr ? " err" : "");
+  clearTimeout(snackTimer);
+  snackTimer = setTimeout(() => { el.className = ""; }, 3000);
+}
+
+async function copyText(txt) {
+  if (!txt) { toast("Nothing to copy", true); return; }
+  try {
+    await navigator.clipboard.writeText(txt);
+    toast("Copied to clipboard");
+  } catch {
+    const ta = document.createElement("textarea");
+    ta.value = txt;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    ta.remove();
+    toast("Copied to clipboard");
+  }
+}
+
+function fmtBytesRate(bps) {
+  if (!bps || bps < 0) return "0 B/s";
+  if (bps < 1024) return Math.round(bps) + " B/s";
+  if (bps < 1024 * 1024) return (bps / 1024).toFixed(1) + " KB/s";
+  return (bps / 1024 / 1024).toFixed(2) + " MB/s";
+}
+
+function fmtUptime(sec) {
+  if (!sec || sec <= 0) return "—";
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  if (h > 0) return h + "h " + m + "m";
+  if (m > 0) return m + "m " + s + "s";
+  return s + "s";
+}
+
+function hex4(n) {
+  return (Number(n) || 0).toString(16).padStart(4, "0");
+}
+
+function primaryIP() {
+  if (lastSnap && Array.isArray(lastSnap.ips) && lastSnap.ips.length > 0) {
+    return lastSnap.ips[0];
+  }
+  return "";
+}
+
+function classIconSvg(label) {
+  const l = (label || "").toLowerCase();
+  if (l.includes("storage")) return '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="7.5" cy="12" r="1.2"/><path d="M12 9h6M12 13h4"/></svg>';
+  if (l.includes("hid") || l.includes("input")) return '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 7v4"/></svg>';
+  if (l.includes("wireless") || l.includes("bt")) return '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12.55a11 11 0 0 1 14 0M8.5 16a6 6 0 0 1 7 0M12 20h.01"/></svg>';
+  if (l.includes("audio")) return '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>';
+  return '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v14m0 0-3-3m3 3 3-3"/><rect x="7" y="16" width="10" height="5" rx="1"/></svg>';
+}
+
+function setChip(id, ok, text) {
+  const el = document.getElementById(id);
+  el.className = "chip " + (ok ? "ok" : "err");
+  el.innerHTML = '<span class="dot"></span>' + esc(text);
+}
+
+function renderSparkline() {
+  const svg = document.getElementById("sparkSvg");
+  const w = 300, h = 58, pad = 4;
+  const maxVal = Math.max(1024, ...rxHist, ...txHist);
+  document.getElementById("sparkPeak").textContent = "Peak: " + fmtBytesRate(maxVal);
+  const toPath = (arr) => {
+    if (arr.length < 2) return "";
+    return arr.map((v, i) => {
+      const x = (i / (MAX_HIST - 1)) * w;
+      const y = h - pad - ((v / maxVal) * (h - pad * 2));
+      return (i === 0 ? "M" : "L") + x.toFixed(1) + "," + y.toFixed(1);
+    }).join(" ");
+  };
+  const rxD = toPath(rxHist);
+  const txD = toPath(txHist);
+  svg.innerHTML =
+    `<line x1="0" y1="${h - pad}" x2="${w}" y2="${h - pad}" stroke="var(--md-outline-variant)" stroke-width="1" opacity="0.5"/>` +
+    (rxD ? `<path d="${rxD}" fill="none" stroke="var(--md-primary)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>` : "") +
+    (txD ? `<path d="${txD}" fill="none" stroke="var(--md-host)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>` : "");
+}
+
+function renderSnapshot(snap) {
+  lastSnap = snap;
+  document.getElementById("kernelSub").textContent = snap.kernel || "Android GKI";
+
+  const mods = snap.modules || {};
+  setChip("chipCore", mods.core, mods.core ? "Core OK" : "Core Off");
+  setChip("chipClient", mods.client, mods.client ? "Client OK" : "Client Off");
+  setChip("chipHost", mods.host, mods.host ? "Host OK" : "Host Off");
+
+  const ds = (snap.host && snap.host.daemon) || {};
+  setChip("chipDaemon", ds.running, ds.running ? "Server :" + (ds.listen?.split(":").pop() || "3240") : "Server Off");
+
+  const ovBadge = document.getElementById("ovServerBadge");
+  ovBadge.className = "chip " + (ds.running ? "ok" : "");
+  ovBadge.textContent = ds.running ? "Server running" : "Server stopped";
+  document.getElementById("ovDaemonBtn").textContent = ds.running ? "Stop Host Server" : "Start Host Server";
+
+  // Client counts & bars
+  const cl = snap.client || {};
+  const activeClientPorts = (cl.ports || []).filter(p => !p.free);
+  document.getElementById("ovClientCount").textContent = String(activeClientPorts.length);
+  document.getElementById("clModBadge").textContent = mods.client ? "Ready" : "Driver not loaded";
+  document.getElementById("clPortSummary").textContent = activeClientPorts.length + " active";
+  const hsT = cl.hs_total || 8, ssT = cl.ss_total || 8;
+  document.getElementById("hsLabel").textContent = (cl.hs_used || 0) + " / " + hsT;
+  document.getElementById("ssLabel").textContent = (cl.ss_used || 0) + " / " + ssT;
+  document.getElementById("hsBar").style.width = Math.min(100, ((cl.hs_used || 0) / hsT) * 100) + "%";
+  document.getElementById("ssBar").style.width = Math.min(100, ((cl.ss_used || 0) / ssT) * 100) + "%";
+
+  const activeEl = document.getElementById("activePorts");
+  if (activeClientPorts.length === 0) {
+    activeEl.innerHTML = '<div class="empty">No remote USB devices attached.</div>';
+  } else {
+    activeEl.innerHTML = activeClientPorts.map(p => `
+      <div class="item">
+        <div class="item-top">
+          <div class="item-lead">
+            <div class="item-avatar client">${classIconSvg("")}</div>
+            <div>
+              <div class="item-name">Port ${p.port} (${esc(p.hub.toUpperCase())}) &middot; ${esc(p.status_label)}</div>
+              <div class="item-meta">${esc(p.speed_label)} &middot; <span class="mono">${esc(p.local_busid)}</span></div>
+            </div>
+          </div>
+          <button class="btn danger sm" onclick="detachPort(${p.port})">Detach</button>
+        </div>
+      </div>
+    `).join("");
+  }
+
+  // Saved Windows/PC IP
+  const hostInput = document.getElementById("hostInput");
+  if (snap.saved_host && !hostInput.value && document.activeElement !== hostInput) {
+    hostInput.value = snap.saved_host;
+  }
+
+  // Network rates & sparkline
+  const net = snap.net || {};
+  document.getElementById("netIface").textContent = net.iface || "—";
+  const nowMs = Date.now();
+  if (prevNet && prevNet.iface === net.iface && prevTs > 0) {
+    const dt = Math.max(0.5, (nowMs - prevTs) / 1000);
+    const rxRate = Math.max(0, (net.rx_bytes - prevNet.rx_bytes) / dt);
+    const txRate = Math.max(0, (net.tx_bytes - prevNet.tx_bytes) / dt);
+    document.getElementById("mRxRate").textContent = fmtBytesRate(rxRate);
+    document.getElementById("mTxRate").textContent = fmtBytesRate(txRate);
+    rxHist.push(rxRate); txHist.push(txRate);
+    if (rxHist.length > MAX_HIST) rxHist.shift();
+    if (txHist.length > MAX_HIST) txHist.shift();
+    renderSparkline();
+  }
+  prevNet = { iface: net.iface, rx_bytes: net.rx_bytes || 0, tx_bytes: net.tx_bytes || 0 };
+  prevTs = nowMs;
+
+  const peers = (snap.host && snap.host.active_tcp_peers) || 0;
+  document.getElementById("mPeers").textContent = String(peers);
+
+  // Host section
+  document.getElementById("hostDrvBadge").textContent = mods.host ? "Driver ready" : "Driver not loaded";
+  document.getElementById("daemonSwitch").checked = !!ds.running;
+  document.getElementById("autoStartSwitch").checked = !!(snap.host && snap.host.auto_start);
+  document.getElementById("daemonMeta").textContent = ds.running
+    ? "Running · PID " + ds.pid + " · Listening on " + (ds.listen || "0.0.0.0:3240")
+    : "Stopped · Toggle on to accept PC connections";
+  document.getElementById("hUptime").textContent = ds.running ? fmtUptime(snap.host.uptime_sec) : "—";
+  document.getElementById("hRequests").textContent = String(ds.requests || 0);
+  document.getElementById("hImports").textContent = String(ds.imports || 0);
+
+  const ips = snap.ips || [];
+  document.getElementById("phoneIpTxt").textContent = ips.length
+    ? "Phone IP: " + ips.join(", ") + " :3240"
+    : "No active Wi-Fi/Ethernet IP detected";
+
+  const hostDevs = (snap.host && snap.host.devices) || [];
+  const sharedCount = hostDevs.filter(d => d.state === "shared" || d.state === "used").length;
+  document.getElementById("ovHostCount").textContent = String(sharedCount);
+
+  const ip = ips[0] || "<phone-ip>";
+  const hostListEl = document.getElementById("hostDevList");
+  if (hostDevs.length === 0) {
+    hostListEl.innerHTML = '<div class="empty">No external USB devices plugged into your OTG port yet.</div>';
+  } else {
+    hostListEl.innerHTML = hostDevs.map(d => {
+      const name = d.product || d.class_label || "USB Device";
+      const vidpid = hex4(d.IDVendor) + ":" + hex4(d.IDProduct);
+      let badgeCls = "", badgeTxt = "Local on Android";
+      let btn = `<button class="btn host sm" onclick="shareDev(${esc(JSON.stringify(d.BusID))})">Share</button>`;
+      if (d.state === "shared") {
+        badgeCls = "ok"; badgeTxt = "Shared · Waiting";
+        btn = `<button class="btn danger sm" onclick="unshareDev(${esc(JSON.stringify(d.BusID))})">Stop</button>`;
+      } else if (d.state === "used") {
+        badgeCls = "client"; badgeTxt = "Connected to PC";
+        btn = `<button class="btn danger sm" onclick="unshareDev(${esc(JSON.stringify(d.BusID))})">Disconnect</button>`;
+      } else if (d.state === "error") {
+        badgeCls = "err"; badgeTxt = "Error";
+        btn = `<button class="btn danger sm" onclick="unshareDev(${esc(JSON.stringify(d.BusID))})">Reset</button>`;
+      } else if (d.state === "partial") {
+        badgeCls = "warn"; badgeTxt = "Partial bind";
+        btn = `<button class="btn danger sm" onclick="unshareDev(${esc(JSON.stringify(d.BusID))})">Restore</button>`;
+      }
+      const cmd = `usbip attach -r ${ip} -b ${d.BusID}`;
+      const intfHtml = (d.intfs || []).map(inObj =>
+        `<span class="chip" style="padding:3px 8px;font-size:11px;"><span class="mono">${esc(inObj.busid)}</span> &rarr; ${esc(inObj.driver || "unbound")}</span>`
+      ).join("");
+      return `
+        <div class="item">
+          <div class="item-top">
+            <div class="item-lead">
+              <div class="item-avatar ${d.state === "local" ? "" : "host"}">${classIconSvg(d.class_label)}</div>
+              <div>
+                <div class="item-name">${esc(name)}</div>
+                <div class="item-meta">${esc(d.class_label)} &middot; <span class="mono">${esc(d.BusID)}</span> &middot; <span class="mono">${vidpid}</span> &middot; ${esc(d.speed_label)}</div>
+              </div>
+            </div>
+            ${btn}
+          </div>
+          <div class="chip-row">
+            <span class="chip ${badgeCls}"><span class="dot"></span>${badgeTxt}</span>
+            ${d.manufacturer ? `<span class="chip">${esc(d.manufacturer)}</span>` : ""}
+          </div>
+          ${(d.state === "shared" || d.state === "used") ? `
+            <div class="cmd-box">
+              <code>${esc(cmd)}</code>
+              <button class="btn tonal sm" onclick="copyText(${esc(JSON.stringify(cmd))})">Copy</button>
+            </div>` : ""}
+          <details style="margin-top:2px;">
+            <summary><span>Interfaces &amp; driver details (${(d.intfs || []).length})</span><span>&#9662;</span></summary>
+            <div class="chip-row">${intfHtml || '<span class="card-sub">None</span>'}</div>
+          </details>
+        </div>
+      `;
+    }).join("");
+  }
+
+  // Update logs view if visible and not on kernel tab
+  if (currentTab === "logs" && currentLog !== "dmesg") {
+    renderLogText();
+  }
+}
+
+function renderLogText() {
+  const el = document.getElementById("logTerm");
+  if (!lastSnap && currentLog !== "dmesg") return;
+  if (currentLog === "daemon") {
+    el.textContent = (lastSnap && lastSnap.daemon_log) || "No server log entries yet.";
+  } else if (currentLog === "load") {
+    el.textContent = (lastSnap && lastSnap.load_log) || "No boot/load log entries yet.";
+  } else {
+    el.textContent = kernelLogCache || "Tap Refresh to load kernel USB/IP messages.";
+  }
+}
+
+async function refreshNow() {
+  if (!hasKsu()) {
+    document.getElementById("envBanner").classList.remove("hidden");
+    return;
+  }
+  if (pollInFlight) return;
+  pollInFlight = true;
+  try {
+    const r = await ksuExec(findBinCmd() + '; [ -n "$BIN" ] && "$BIN" status --json 2>/dev/null || echo "{}"');
+    const txt = (r.stdout || "").trim();
+    if (txt.startsWith("{")) {
+      renderSnapshot(JSON.parse(txt));
+    }
+    if (currentTab === "client") {
+      await refreshDrives();
+    }
+    if (currentTab === "logs" && currentLog === "dmesg") {
+      await refreshKernelLog();
+    }
+  } catch (e) {
+    // Keep UI calm on transient poll errors
+  } finally {
+    pollInFlight = false;
+  }
+}
+
+async function refreshDrives() {
   const r = await ksuExec(
-    findBinCmd() + '; ' +
-    'lsmod | grep -E "usbip_core|vhci_hcd" || true; ' +
-    'echo "---PORTS---"; ' +
-    '[ -n "$BIN" ] && "$BIN" port 2>&1 || echo "usbip binary not found"; ' +
-    'echo "---HOST---"; ' +
-    'cat ' + CONF + ' 2>/dev/null || true; echo ""; ' +
-    'echo "---DRIVES---"; ' +
     'find /sys/devices/platform/vhci_hcd* -maxdepth 10 -path "*/block/sd*/sd*[0-9]" 2>/dev/null | sort | ' +
     'xargs -n1 /system/bin/sh -c \'dev=/dev/block/${1##*/}; [ -b "$dev" ] || exit 0; ' +
     'info=$(blkid "$dev" 2>/dev/null | tr "\\n" " "); ' +
     'mnt=$(nsenter --mount=/proc/1/ns/mnt -- grep -F "$dev ' + MNT_ROOT + '/" /proc/mounts 2>/dev/null | head -n1 | cut -d" " -f2 | awk "{gsub(/\\\\040/,\\" \\"); print}"); ' +
     'echo "$dev|$mnt|$info"\' _'
   );
-  const parts = r.stdout.split("---PORTS---");
-  if (r.code !== 0 && r.stderr) log("refresh error (" + r.code + "): " + r.stderr);
-  const lsOut = (parts[0] || "").trim();
-  const rest1 = (parts[1] || "").split("---HOST---");
-  const portOut = (rest1[0] || "").trim();
-  const rest2 = (rest1[1] || "").split("---DRIVES---");
-  const savedHost = (rest2[0] || "").trim();
-  const drivesOut = (rest2[1] || "").trim();
-
-  if (savedHost && !document.getElementById("hostInput").value) {
-    document.getElementById("hostInput").value = savedHost;
-  }
-
-  const drivesEl = document.getElementById("usbipDrivesList");
-  const driveLines = drivesOut ? drivesOut.split("\n").filter(Boolean) : [];
-  if (driveLines.length === 0) {
-    drivesEl.innerHTML = '<div class="sub" style="margin:0;">No USB/IP storage partitions attached.</div>';
-  } else {
-    drivesEl.innerHTML = driveLines.map(line => {
-      const [dev, mnt, info] = line.split("|");
-      const lblM = (info || "").match(/LABEL="([^"]*)"/);
-      const typeM = (info || "").match(/TYPE="([^"]*)"/);
-      const label = lblM ? lblM[1] : dev.split("/").pop();
-      const fstype = typeM ? typeM[1] : "exfat";
-      if (mnt) {
-        return `<div class="dev-item">
-          <div class="dev-info"><b>${label}</b> (${dev}, ${fstype})<br><span style="color:#4ade80">Mounted: ${mnt.replace("/data/media/0", "/sdcard")}</span></div>
-          <button class="danger" onclick="umountOne(decodeURIComponent('${encodeURIComponent(mnt)}'))">Unmount</button>
-        </div>`;
-      }
-      return `<div class="dev-item">
-        <div class="dev-info"><b>${label}</b> (${dev}, ${fstype})<br><span style="color:var(--muted)">Not mounted</span></div>
-        <button class="primary" onclick="mountBlk('${dev}', '${fstype}')">Mount</button>
-      </div>`;
-    }).join("");
-  }
-
-  const modPill = document.getElementById("modPill");
-  if (lsOut.includes("vhci_hcd")) {
-    modPill.textContent = "vhci_hcd loaded";
-    modPill.className = "pill ok";
-  } else {
-    modPill.textContent = "vhci_hcd NOT loaded";
-    modPill.className = "pill err";
-  }
-
-  const portEl = document.getElementById("activePorts");
-  const portPill = document.getElementById("portPill");
-  const lines = portOut.split("\n").filter(l => l.startsWith("Port "));
+  const el = document.getElementById("drivesList");
+  const lines = (r.stdout || "").trim().split("\n").filter(Boolean);
   if (lines.length === 0) {
-    portPill.textContent = "0 attached";
-    portPill.className = "pill";
-    portEl.innerHTML = '<div class="sub" style="margin:0;">' + (portOut || "No active devices") + '</div>';
+    el.innerHTML = '<div class="empty">No USB/IP storage partitions detected.</div>';
+    return;
+  }
+  el.innerHTML = lines.map(line => {
+    const [dev, mnt, info] = line.split("|");
+    const lblM = (info || "").match(/LABEL="([^"]*)"/);
+    const typeM = (info || "").match(/TYPE="([^"]*)"/);
+    const label = lblM ? lblM[1] : dev.split("/").pop();
+    const fstype = typeM ? typeM[1] : "exfat";
+    const action = mnt
+      ? `<button class="btn danger sm" onclick="umountOne(${esc(JSON.stringify(mnt))})">Unmount</button>`
+      : `<button class="btn filled sm" onclick="mountBlk(${esc(JSON.stringify(dev))}, ${esc(JSON.stringify(fstype))})">Mount</button>`;
+    const statusLine = mnt
+      ? `<span style="color:var(--md-host);font-weight:600;">Mounted: ${esc(mnt.replace("/data/media/0", "/sdcard"))}</span>`
+      : `Not mounted`;
+    return `
+      <div class="item">
+        <div class="item-top">
+          <div class="item-lead">
+            <div class="item-avatar client">${classIconSvg("storage")}</div>
+            <div>
+              <div class="item-name">${esc(label)}</div>
+              <div class="item-meta"><span class="mono">${esc(dev)}</span> &middot; ${esc(fstype)} &middot; ${statusLine}</div>
+            </div>
+          </div>
+          ${action}
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+async function loadAllModules() {
+  toast("Loading kernel drivers...");
+  const r = await ksuExec(
+    'MOD=$(ls -d /data/adb/modules/gki_usbip_* 2>/dev/null | head -n1); ' +
+    'for k in usbip-core.ko vhci-hcd.ko usbip-host.ko; do ' +
+    '  modname=$(echo "$k" | sed "s/\\.ko$//; s/-/_/g"); ' +
+    '  lsmod | grep -q "^${modname} " && continue; ' +
+    '  if [ -n "$MOD" ] && [ -f "$MOD/modules/$k" ]; then /system/bin/insmod "$MOD/modules/$k" 2>&1 || true; ' +
+    '  elif [ -f "/data/vendor/fw/$k" ]; then /system/bin/insmod "/data/vendor/fw/$k" 2>&1 || true; fi; ' +
+    'done; ' +
+    'if [ -n "$MOD" ] && [ -f "$MOD/sepolicy.rule" ] && command -v ksud >/dev/null 2>&1; then ksud sepolicy apply "$MOD/sepolicy.rule" 2>&1 || true; fi; ' +
+    'lsmod | grep -E "usbip|vhci"'
+  );
+  if (r.stdout.includes("vhci_hcd") && r.stdout.includes("usbip_host")) {
+    toast("All USB/IP drivers loaded");
   } else {
-    portPill.textContent = lines.length + " attached";
-    portPill.className = "pill ok";
-    portEl.innerHTML = lines.map(l => {
-      const m = l.match(/^Port\s+(\d+)/);
-      const p = m ? parseInt(m[1], 10) : 0;
-      return `<div class="dev-item"><div class="dev-info">${l}</div><button class="danger" onclick="detachPort(${p})">Detach</button></div>`;
-    }).join("");
+    toast("Finished loading (check Logs)", false);
+  }
+  refreshNow();
+}
+
+async function toggleDaemon() {
+  const running = !!(lastSnap && lastSnap.host && lastSnap.host.daemon && lastSnap.host.daemon.running);
+  await onDaemonSwitch(!running);
+}
+
+async function onDaemonSwitch(enable) {
+  if (enable) {
+    toast("Starting USB/IP Host Server...");
+    await ksuExec(
+      findBinCmd() + '; ' +
+      'if [ -f ' + PID_FILE + ' ] && kill -0 "$(cat ' + PID_FILE + ')" 2>/dev/null; then exit 0; fi; ' +
+      'nohup "$BIN" daemon --listen 0.0.0.0:3240 --pid ' + PID_FILE + ' --log ' + LOG_FILE + ' >/dev/null 2>&1 &'
+    );
+    setTimeout(refreshNow, 600);
+  } else {
+    toast("Stopping USB/IP Host Server...");
+    await ksuExec(
+      'if [ -f ' + PID_FILE + ' ]; then kill "$(cat ' + PID_FILE + ')" 2>/dev/null || true; sleep 0.3; rm -f ' + PID_FILE + '; fi; ' +
+      'pkill -f "usbip daemon" 2>/dev/null || true'
+    );
+    setTimeout(refreshNow, 500);
   }
 }
 
-async function loadModules() {
-  const r = await ksuExec(
-    'MOD=$(ls -d /data/adb/modules/gki_usbip_* 2>/dev/null | head -n1); ' +
-    'insmod "$MOD/modules/usbip-core.ko" 2>&1 || insmod /data/vendor/fw/usbip-core.ko 2>&1 || true; ' +
-    'insmod "$MOD/modules/vhci-hcd.ko" 2>&1 || insmod /data/vendor/fw/vhci-hcd.ko 2>&1 || true; ' +
-    'lsmod | grep -E "usbip_core|vhci_hcd"'
-  );
-  log(r.stdout + r.stderr);
-  refreshAll();
+async function onAutoStartSwitch(enable) {
+  await ksuExec('printf %s ' + (enable ? "1" : "0") + ' > ' + CONF_AUTO);
+  toast(enable ? "Host server will auto-start on boot" : "Auto-start disabled");
 }
 
 async function scanRemote() {
   const host = document.getElementById("hostInput").value.trim();
-  if (!host) { log("Enter Windows IP first."); return; }
-  await ksuExec('printf %s ' + shQuote(host) + ' > ' + CONF);
-  log("Querying " + host + "...");
+  if (!host) { toast("Enter your PC IP address first", true); return; }
+  await ksuExec('printf %s ' + shQuote(host) + ' > ' + CONF_HOST);
+  toast("Scanning " + host + "...");
   const r = await ksuExec(findBinCmd() + '; "$BIN" list -r ' + shQuote(host) + ' 2>&1');
   const out = (r.stdout + r.stderr).trim();
-  log(out);
-
   const listEl = document.getElementById("remoteList");
   const devs = [];
   for (const line of out.split("\n")) {
@@ -216,101 +1492,199 @@ async function scanRemote() {
     if (m) devs.push({ busid: m[1], vidpid: m[2], speed: m[3] });
   }
   if (devs.length === 0) {
-    listEl.innerHTML = "";
+    listEl.innerHTML = `<div class="empty">${esc(out || "No shared devices found on " + host)}</div>`;
+    if (r.code !== 0) toast("Could not reach server", true);
     return;
   }
-  listEl.innerHTML = devs.map(d =>
-    `<div class="dev-item">
-      <div class="dev-info"><b>${d.busid}</b> (${d.vidpid})<br><span style="color:var(--muted)">${d.speed}</span></div>
-      <button class="primary" onclick="attachBus('${d.busid}')">Attach</button>
-    </div>`
-  ).join("");
+  listEl.innerHTML = devs.map(d => `
+    <div class="item">
+      <div class="item-top">
+        <div class="item-lead">
+          <div class="item-avatar client">${classIconSvg("")}</div>
+          <div>
+            <div class="item-name">BusID <span class="mono">${esc(d.busid)}</span></div>
+            <div class="item-meta"><span class="mono">${esc(d.vidpid)}</span> &middot; ${esc(d.speed)}</div>
+          </div>
+        </div>
+        <button class="btn filled sm" onclick="attachBus(${esc(JSON.stringify(d.busid))})">Attach</button>
+      </div>
+    </div>
+  `).join("");
+  toast("Found " + devs.length + " shared device(s)");
 }
 
 async function attachBus(busid) {
   const host = document.getElementById("hostInput").value.trim();
-  if (!host || !busid) { log("Host and busid required."); return; }
-  await ksuExec('printf %s ' + shQuote(host) + ' > ' + CONF);
-  log("Attaching " + busid + " from " + host + "...");
+  if (!host || !busid) { toast("Server IP and BusID required", true); return; }
+  await ksuExec('printf %s ' + shQuote(host) + ' > ' + CONF_HOST);
+  toast("Attaching " + busid + "...");
   const r = await ksuExec(findBinCmd() + '; "$BIN" attach -r ' + shQuote(host) + ' -b ' + shQuote(busid) + ' 2>&1');
-  log(r.stdout + r.stderr);
-  setTimeout(refreshAll, 1500);
-  setTimeout(refreshAll, 4000);
+  if (r.code === 0) {
+    toast("Attached " + busid);
+  } else {
+    toast((r.stdout + r.stderr).trim().split("\n")[0] || "Attach failed", true);
+  }
+  setTimeout(refreshNow, 800);
+  setTimeout(refreshDrives, 2500);
 }
 
 function attachManual() {
-  const busid = document.getElementById("busidInput").value.trim();
-  attachBus(busid);
+  attachBus(document.getElementById("manualBusInput").value.trim());
 }
 
 async function detachPort(p) {
-  log("Unmounting storage & detaching port " + p + "...");
+  toast("Detaching port " + p + "...");
   const r = await ksuExec(
     findBinCmd() + '; ' +
     'find ' + MNT_ROOT + ' -mindepth 1 -maxdepth 1 -type d -exec nsenter --mount=/proc/1/ns/mnt -- /system/bin/sh -c \'umount "$1" 2>/dev/null || umount -l "$1" 2>/dev/null || true; rmdir "$1" 2>/dev/null || true\' _ {} \\; 2>/dev/null || true; ' +
-    '"$BIN" detach -p ' + p + ' 2>&1'
+    '"$BIN" detach -p ' + Number(p) + ' 2>&1'
   );
-  log(r.stdout + r.stderr);
-  setTimeout(refreshAll, 600);
+  toast(r.code === 0 ? "Detached port " + p : ((r.stdout + r.stderr).trim() || "Detach failed"), r.code !== 0);
+  setTimeout(refreshNow, 500);
 }
 
 async function mountBlk(blk, fstype) {
-  if (!blk) { log("Enter a block device."); return; }
-  const fs = fstype || "exfat";
   const ro = document.getElementById("roChk").checked ? "ro," : "";
   const opts = ro + "uid=1023,gid=1023,fmask=0000,dmask=0000";
-  log("Mounting " + blk + " (large exFAT drives may take ~30s over Wi-Fi)...");
-  const r = await ksuExec(
+  toast("Mounting " + blk + " in background...");
+  await ksuExec(
     'BLK=' + shQuote(blk) + '; ' +
-    'if nsenter --mount=/proc/1/ns/mnt -- grep -qF "$BLK " /proc/mounts 2>/dev/null; then echo "Already mounted: $BLK"; exit 0; fi; ' +
     'INFO=$(blkid "$BLK" 2>/dev/null); ' +
     'NAME=$(printf %s "$INFO" | sed -n \'s/.*LABEL="\\([^"]*\\)".*/\\1/p\'); ' +
-    '[ -z "$NAME" ] && NAME=$(printf %s "$INFO" | sed -n \'s/.*UUID="\\([^"]*\\)".*/\\1/p\'); ' +
     '[ -z "$NAME" ] && NAME=$(basename "$BLK"); ' +
     'NAME=$(printf %s "$NAME" | tr -cd "A-Za-z0-9._ -"); ' +
     '[ -z "$NAME" ] && NAME=$(basename "$BLK"); ' +
     'TGT="' + MNT_ROOT + '/$NAME"; ' +
-    'nohup nsenter --mount=/proc/1/ns/mnt -- /system/bin/sh -c \'mkdir -p "$1" && mount -t "$2" -o "$3" "$4" "$1"\' _ "$TGT" ' + shQuote(fs) + ' ' + shQuote(opts) + ' "$BLK" >/data/local/tmp/usbip_mount.log 2>&1 & ' +
-    'echo "Mounting in background to /sdcard/USB_Drives/$NAME..."'
+    'nohup nsenter --mount=/proc/1/ns/mnt -- /system/bin/sh -c \'mkdir -p "$1" && mount -t "$2" -o "$3" "$4" "$1"\' _ "$TGT" ' + shQuote(fstype || "exfat") + ' ' + shQuote(opts) + ' "$BLK" >/data/local/tmp/usbip_mount.log 2>&1 &'
   );
-  log(r.stdout + r.stderr);
-  let tries = 0;
-  const t = setInterval(async () => {
-    tries++;
-    await refreshAll();
-    const out = document.getElementById("usbipDrivesList").innerText || "";
-    if (out.includes("Mounted:")) {
-      log("Mounted successfully (" + (tries * 2) + "s).");
-      clearInterval(t);
-    } else if (tries >= 45) {
-      log("Mount still running in background; tap Refresh in a moment.");
-      clearInterval(t);
-    } else {
-      log("Mounting in background... (" + (tries * 2) + "s)");
-    }
-  }, 2000);
-}
-
-function mountManual() {
-  mountBlk(document.getElementById("blkInput").value.trim(), "");
+  setTimeout(refreshDrives, 2000);
+  setTimeout(refreshDrives, 5000);
 }
 
 async function umountOne(path) {
-  const r = await ksuExec('nsenter --mount=/proc/1/ns/mnt -- /system/bin/sh -c \'umount "$1" 2>/dev/null || umount -l "$1" 2>&1; rmdir "$1" 2>/dev/null || true\' _ ' + shQuote(path) + '; echo "Unmounted"');
-  log(r.stdout + r.stderr);
-  setTimeout(refreshAll, 400);
+  await ksuExec('nsenter --mount=/proc/1/ns/mnt -- /system/bin/sh -c \'umount "$1" 2>/dev/null || umount -l "$1" 2>&1; rmdir "$1" 2>/dev/null || true\' _ ' + shQuote(path));
+  toast("Drive unmounted");
+  setTimeout(refreshDrives, 400);
 }
 
-async function umountBlk() {
-  const r = await ksuExec(
-    'find ' + MNT_ROOT + ' -mindepth 1 -maxdepth 1 -type d -exec nsenter --mount=/proc/1/ns/mnt -- /system/bin/sh -c \'umount "$1" 2>/dev/null || umount -l "$1" 2>/dev/null || true; rmdir "$1" 2>/dev/null || true\' _ {} \\; 2>/dev/null || true; ' +
-    'echo "Unmounted ' + MNT_ROOT + '/*"'
-  );
-  log(r.stdout + r.stderr);
-  setTimeout(refreshAll, 400);
+async function umountAll() {
+  await ksuExec('find ' + MNT_ROOT + ' -mindepth 1 -maxdepth 1 -type d -exec nsenter --mount=/proc/1/ns/mnt -- /system/bin/sh -c \'umount "$1" 2>/dev/null || umount -l "$1" 2>/dev/null || true; rmdir "$1" 2>/dev/null || true\' _ {} \\; 2>/dev/null || true');
+  toast("All USB/IP drives unmounted");
+  setTimeout(refreshDrives, 400);
 }
 
-refreshAll();
+async function shareDev(busid) {
+  toast("Sharing " + busid + "...");
+  const r = await ksuExec(findBinCmd() + '; "$BIN" host share -b ' + shQuote(busid) + ' 2>&1');
+  if (r.code === 0) {
+    toast("Shared " + busid + " (ready for PC)");
+  } else {
+    toast((r.stdout + r.stderr).trim().split("\n")[0] || "Share failed", true);
+  }
+  setTimeout(refreshNow, 400);
+}
+
+async function unshareDev(busid) {
+  toast("Stopping share for " + busid + "...");
+  const r = await ksuExec(findBinCmd() + '; "$BIN" host unshare -b ' + shQuote(busid) + ' 2>&1');
+  if (r.code === 0) {
+    toast("Restored " + busid + " to Android");
+  } else {
+    toast((r.stdout + r.stderr).trim().split("\n")[0] || "Unshare failed", true);
+  }
+  setTimeout(refreshNow, 400);
+}
+
+async function unshareAll() {
+  await ksuExec(findBinCmd() + '; "$BIN" host unshare-all 2>&1');
+  toast("Stopped sharing all OTG devices");
+  setTimeout(refreshNow, 400);
+}
+
+async function refreshKernelLog() {
+  const r = await ksuExec('dmesg | grep -iE "usbip|vhci|stub" | tail -n 80');
+  kernelLogCache = (r.stdout || "").trim() || "No USB/IP kernel messages.";
+  renderLogText();
+}
+
+function selectLog(which) {
+  currentLog = which;
+  document.querySelectorAll(".log-seg button").forEach(b => b.classList.toggle("active", b.dataset.log === which));
+  if (which === "dmesg") refreshKernelLog();
+  else renderLogText();
+}
+
+function refreshLogs() {
+  if (currentLog === "dmesg") refreshKernelLog();
+  else refreshNow();
+}
+
+function copyCurrentLog() {
+  copyText(document.getElementById("logTerm").textContent || "");
+}
+
+async function clearCurrentLog() {
+  if (currentLog === "daemon") {
+    await ksuExec(': > ' + LOG_FILE);
+    toast("Server log cleared");
+    refreshNow();
+  } else if (currentLog === "load") {
+    await ksuExec(': > /data/local/tmp/usbip_load.log');
+    toast("Boot log cleared");
+    refreshNow();
+  } else {
+    toast("Kernel ring buffer is read-only here");
+  }
+}
+
+function switchTab(tab) {
+  currentTab = tab;
+  document.querySelectorAll(".page").forEach(p => p.classList.toggle("active", p.id === "page-" + tab));
+  document.querySelectorAll(".nav-item").forEach(n => n.classList.toggle("active", n.dataset.tab === tab));
+  if (tab === "client") refreshDrives();
+  if (tab === "logs") refreshLogs();
+  window.scrollTo(0, 0);
+}
+
+function toggleLive() {
+  liveEnabled = !liveEnabled;
+  document.getElementById("liveDot").classList.toggle("paused", !liveEnabled);
+  document.getElementById("liveTxt").textContent = liveEnabled ? "Live" : "Paused";
+  if (liveEnabled) refreshNow();
+}
+
+function applyTheme(theme) {
+  if (theme === "light" || theme === "dark") {
+    document.documentElement.setAttribute("data-theme", theme);
+  } else {
+    document.documentElement.removeAttribute("data-theme");
+  }
+}
+
+function toggleTheme() {
+  const cur = document.documentElement.getAttribute("data-theme");
+  const isDark = cur === "dark" || (!cur && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  const next = isDark ? "light" : "dark";
+  localStorage.setItem("usbip_theme", next);
+  applyTheme(next);
+}
+
+applyTheme(localStorage.getItem("usbip_theme"));
+renderSparkline();
+if (!hasKsu()) {
+  document.getElementById("envBanner").classList.remove("hidden");
+  document.getElementById("kernelSub").textContent = "Preview mode";
+  document.getElementById("logTerm").textContent = "Open this module inside KernelSU Manager to view live logs.";
+} else {
+  refreshNow();
+}
+
+setInterval(() => {
+  if (liveEnabled && !document.hidden) refreshNow();
+}, 2500);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && liveEnabled) refreshNow();
+});
 </script>
 </body>
 </html>
